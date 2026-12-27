@@ -1,5 +1,3 @@
-<!-- explain-like-i-am-5 -->
-
 # Explorer Note
 
 Explorer Note puts sticky notes in Windows File Explorer, right in the folders they are about.
@@ -17,7 +15,17 @@ For example, in a project folder you could press the keys, type `Groceries`, and
 - No administrator rights. Explorer Note installs for your user account only.
 - The `ExplorerNote` app folder. If someone gave it to you, go to [Install](#install). If you have this project's files instead, see [Build the app folder](#build-the-app-folder) first.
 
-## Install
+## Download and Install
+
+### Download
+
+Clone from GitHub:
+
+```bash
+git clone https://github.com/jhauga/explorerNotes.git
+```
+
+### Install
 
 1. Open the `ExplorerNote` app folder in File Explorer.
 2. Right-click an empty spot in the folder and choose **Open in Terminal**.
@@ -30,6 +38,30 @@ For example, in a project folder you could press the keys, type `Groceries`, and
    A message says Explorer Note is installed and running. A sticky note icon appears in the notification area, the group of small icons next to the clock. It may be inside the arrow that shows hidden icons.
 
 Explorer Note now starts each time you sign in to Windows. Its files are in `%LOCALAPPDATA%\Programs\ExplorerNote`, and you can delete the folder you installed from.
+
+### Build the app folder
+
+You need the .NET SDK, version 11.0.101, and this project's files. In a terminal in the project's folder, run:
+
+```powershell
+dotnet publish src\ExplorerNote.App\ExplorerNote.App.csproj -c Release -r win-x64 --self-contained true -o artifacts\ExplorerNote
+```
+
+The app folder is `artifacts\ExplorerNote`. Continue with [Install](#install).
+
+### Uninstall
+
+1. Open **Settings**, then **Apps**, then **Installed apps**.
+2. Find **Explorer Note**, select the three dots next to it, and choose **Uninstall**.
+3. Choose whether to keep your settings, in case you install it again.
+
+   A message confirms it is removed and names the program's folder.
+
+4. Delete that folder: `%LOCALAPPDATA%\Programs\ExplorerNote`. Explorer Note cannot delete it itself, because it runs from there while uninstalling.
+
+Your notes stay where they are. Afterward they show their file extension, `.xnote`, and a plain icon. To read one, right-click it, choose **Open with**, then **Notepad**.
+
+You can also uninstall from a terminal in the program's folder with `.\ExplorerNote.exe --uninstall`.
 
 ## Use it
 
@@ -108,30 +140,6 @@ The settings are in a small text file, `%LOCALAPPDATA%\ExplorerNote\settings.jso
 **A note says "Not saved" and will not close.** Windows does not allow writing in that folder, or the note is marked read-only. Your text is still in the note. Fix the folder or the file, and the note saves. To close it anyway, select **Copy the text and close**, then paste the text somewhere safe.
 
 **A note says another program changed it.** Both versions are kept: yours in the note, the other one in a note with `(conflict)` in its name, next to it.
-
-## Uninstall
-
-1. Open **Settings**, then **Apps**, then **Installed apps**.
-2. Find **Explorer Note**, select the three dots next to it, and choose **Uninstall**.
-3. Choose whether to keep your settings, in case you install it again.
-
-   A message confirms it is removed and names the program's folder.
-
-4. Delete that folder: `%LOCALAPPDATA%\Programs\ExplorerNote`. Explorer Note cannot delete it itself, because it runs from there while uninstalling.
-
-Your notes stay where they are. Afterward they show their file extension, `.xnote`, and a plain icon. To read one, right-click it, choose **Open with**, then **Notepad**.
-
-You can also uninstall from a terminal in the program's folder with `.\ExplorerNote.exe --uninstall`.
-
-## Build the app folder
-
-You need the .NET SDK, version 11.0.101, and this project's files. In a terminal in the project's folder, run:
-
-```powershell
-dotnet publish src\ExplorerNote.App\ExplorerNote.App.csproj -c Release -r win-x64 --self-contained true -o artifacts\ExplorerNote
-```
-
-The app folder is `artifacts\ExplorerNote`. Continue with [Install](#install).
 
 ## For Developers
 
