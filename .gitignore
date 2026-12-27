@@ -24,3 +24,7 @@ docs/POWERTOYS-SUBMISSION.md
 experiments/**/*.png
 experiments/**/stub-log.txt
 experiments/**/registry-*.txt
+
+# Window check scratch notes, and captures that show this machine's screen
+tests/WindowChecks/scratch/
+tests/**/*.png

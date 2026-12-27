@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="NoteTitleBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Note title</value>
+    <comment>Spoken by screen readers for the note's title field.</comment>
+  </data>
+  <data name="NoteBodyBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Note text</value>
+    <comment>Spoken by screen readers for the note's text field.</comment>
+  </data>
+  <data name="ResizeGrip.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Resize note</value>
+  </data>
+  <data name="OpenInEditorButton.Content" xml:space="preserve">
+    <value>Open in a text editor</value>
+    <comment>Shown when a file is too large for a sticky note.</comment>
+  </data>
+  <data name="CopyAndCloseButton.Content" xml:space="preserve">
+    <value>Copy the text and close</value>
+    <comment>Shown after a save fails, so the note can close without losing its text.</comment>
+  </data>
+  <data name="CannotSave" xml:space="preserve">
+    <value>Not saved. {0}</value>
+    <comment>{0} is the reason, a full sentence.</comment>
+  </data>
+  <data name="CannotRename" xml:space="preserve">
+    <value>Title not changed. {0}</value>
+    <comment>{0} is the reason, a full sentence.</comment>
+  </data>
+</root>

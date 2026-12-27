@@ -120,7 +120,7 @@ ExplorerNote/
       Strings.resx, Strings.cs       the failure reasons people read, in a resource file
     ExplorerNote.App/                the WinUI 3 app
       Program.cs                     single instance, command line, hands a file to the running copy
-      Window/                        the sticky note window and its animation
+      Window/                        the sticky note window, its click-outside watcher, and later its animation
       Shell/                         talks to Explorer: active tab, create and rename
       Hotkey/                        hears the hotkey only while Explorer is active
       Registration/                  file type, start with Windows, uninstall entry
@@ -130,6 +130,7 @@ ExplorerNote/
   tests/
     ExplorerNote.Core.Tests/         automated tests for the Core library
     ExplorerNote.Core.FakeWriter/    a helper the tests end partway through a save
+    WindowChecks/                    scripts that drive the real note window, and its latest result.md
   experiments/                       throwaway code from Phase 1, one folder each
   docs/
 ```
@@ -188,7 +189,7 @@ Prefix setting rules:
 - Autosave one second after typing stops, and on close.
 - Only the note being saved is ever written. No other file is overwritten or deleted.
 - The window never holds the file open. It reads and closes when it opens, and touches the file again only at save time. Experiment D showed that any open write handle, even one that allows full sharing, makes the preview pane show nothing.
-- A failed save keeps the note open and shows the reason in one line under the title, for example `Cannot save: the folder is read-only`. The text stays in the window.
+- A failed save keeps the note open and shows the reason under the title, for example `Not saved. Windows does not allow writing to this note or its folder.` The text stays in the window. Closing is refused while the text cannot be saved, so a link under the reason, `Copy the text and close`, puts the text on the clipboard and then closes. That is the one way to close a note whose text cannot be saved, and the text is never thrown away.
 
 ### 5.4 The window
 
@@ -200,8 +201,8 @@ Prefix setting rules:
 | Text | Near-black `#1F2328` on both, which passes the WCAG contrast rule for body text with room to spare |
 | Size | 280 by 280 device-independent pixels at rest. Resizable by dragging the bottom-right corner, between 200 by 160 and 600 by 600 |
 | Title | Segoe UI Variable, semibold, 16 pixels, followed by `:` |
-| Body | Segoe UI Variable, regular, 14 pixels, line height 1.5. 14 pixels is Windows 11's own body size |
-| Padding | 16 pixels on all sides, 8 pixels between title and body |
+| Body | Segoe UI Variable, regular, 14 pixels. 14 pixels is Windows 11's own body size. Line height is the text field's own, about 1.33: WinUI 3's text field has no line height setting, and the 1.5 first planned would need a rich text field, which brings pasted formatting and a harder undo with it |
+| Padding | 16 pixels on all sides. One empty body line, 21 pixels, between title and body, which is the empty line the task asks for |
 | Corners | 4 pixels. Real sticky notes are nearly square-cornered |
 | Shadow at rest | Offset 0 by 4, blur 12, black at 18 percent |
 | Shadow lifted | Offset 0 by 12, blur 28, black at 28 percent |
@@ -215,23 +216,34 @@ Prefix setting rules:
 
 **Title edits** rename the file when focus leaves the title line, and on close. Not on every keystroke, because each keystroke would be a rename Explorer shows, and half-typed names collide more.
 
-**Closing**: a mouse click outside the window closes it, detected by a documented mouse hook on the app's own windows plus the window deactivation event. Dragging never closes: a drag starts inside the window, so the release outside is not a click outside. Alt+Tab and other focus loss without a click leave the note open. The app's own message boxes count as inside.
+**Closing**: a mouse button pressed outside the window closes it, after the same save and rename a press of Esc runs. It is detected by Windows' documented low-level mouse hook, which sees every press without changing it, so the click still reaches what was clicked. A press on any window of the app's own process counts as inside: the note, its see-through margin, and menus it opens, such as the right-click menu in the text. Dragging never closes: a drag starts inside the window, and only presses are watched, not releases. Alt+Tab and other focus loss without a click leave the note open. A close from outside, such as Alt+F4 or the taskbar's Close, follows the same rules.
 
-**No maximize**: the window uses a borderless presenter with maximize and snapping turned off, so double-click, Win+Up, Win+Left, Win+Right, edge drag and the snap layouts menu all do nothing. The Phase 3 check tries each one.
+The note stays in the taskbar and in Alt+Tab, labeled with its title, so a note left open behind other windows can be found again. PowerToys' own overlays hide from both, but they close themselves; a note does not.
 
-**Outside changes** while the note is open, caught by a file watcher on the folder:
+**No maximize**: four layers, each enough by itself for some routes:
+
+1. The window has no title bar, sizing border or maximize box, and maximize is turned off in its presenter. Windows offers maximize and snapping only to windows that have these.
+2. The app moves the note itself while it is dragged, instead of handing the drag to Windows, so Windows' edge snapping never starts.
+3. The window refuses the system maximize command and title bar double-clicks, and refuses any change of size it did not make itself, so a snap can at most move it.
+4. If something maximizes it anyway, it restores itself at once.
+
+The Phase 3 checks in `tests/WindowChecks/Run-WindowChecks.ps1` send each of these requests to the window and find its size unchanged. The keys themselves (Win+Up, Win+Left, Win+Right, Win+Z) and a real drag to the screen edges are for the owner to try, listed at the end of that script's `result.md`.
+
+**Outside changes** while the note is open, caught by a file watcher on the folder. Built in Phase 5, with the rest of the File Explorer integration, because a rename in Explorer is the most common outside change:
 
 - Renamed or moved: the window follows the new name and updates its title.
 - Deleted: the window keeps its text. The next save recreates the file, and a one-line message says so.
 - Changed by another program: if the window has no unsaved edits, it reloads. If it does, it keeps the user's text, saves it, and writes the other version beside it as `<title> (conflict).xnote`, so neither text is lost.
 
-**Already open**: double-clicking a note that is already open brings its window forward.
+**Already open**: double-clicking a note that is already open brings its window forward. Built in Phase 5, with the background process that receives the second double-click. In Phase 3 each opened note is its own process.
 
-**Position**: centered on the mouse pointer when opened, then moved inward until fully inside that monitor's working area. Different scaling per monitor is handled by WinUI 3's per-monitor awareness; the experiment confirms it.
+**Position**: centered on the mouse pointer when opened, then moved inward until the paper is fully inside that monitor's working area; the see-through margin may hang off the edge. The note is sized for the scaling of the monitor it opens on, and keeps its size in device-independent pixels when it moves to a monitor with different scaling.
 
 **See-through margin**: the shadow and tilt need room, so the real window is the paper plus a 40 pixel margin on every side, and the margin is transparent. Clicks on the margin count as clicks on the note. This is the main animation risk and experiment E tests it.
 
-**Accessibility**: the title field is named `Note title` and the body `Note text` for screen readers. Everything works with the keyboard alone. With Windows' larger text setting, the fields grow and the paper grows with them up to the maximum size, then the body scrolls.
+**Accessibility**: the title field is named `Note title` and the body `Note text` for screen readers, and a failure message is announced as it appears. Everything works with the keyboard alone. With Windows' larger text setting, the fields grow and the paper grows with them up to the maximum size, then the body scrolls. High contrast is read through Windows' documented `SystemParametersInfo` query, since the newer accessibility settings object cannot report changes to a desktop app.
+
+**Moving and resizing**: the note is picked up by its paper edges, around the text, where the pointer shows the move arrows. The corner grip at the bottom right resizes it.
 
 ### 5.5 Movement
 
@@ -336,6 +348,9 @@ Created on the development machine by the build tools, not by the app. The app's
 | Folder | `C:\Program Files\Microsoft Visual Studio\18\Community\` | the `.NET desktop development` workload and the `Windows App SDK C# Templates` component added to the existing installation | the Visual Studio Installer, with the owner's yes to decisions 12 and 13 | before |
 | Folder | `%USERPROFILE%\.dotnet\` | the SDK's first-run marker files and telemetry store | the SDK's first command, on 2026-12-26 | after: the first `dotnet --list-sdks` that confirmed the install created it. Every later `dotnet` command in this project runs with `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` set for that command only |
 | Folder | `%USERPROFILE%\.nuget\packages\` | downloaded packages: `Microsoft.WindowsAppSDK` 2.7.2 and its parts, `WinUIEx` 2.9.3, `Microsoft.Windows.SDK.NET.Ref` 10.0.26100.87, and `MSTest` 4.5.3 with its parts. The folder already existed; new package folders are added inside it | NuGet, at each first restore | before |
+| Registry values | `HKCU\Software\AMD\HKIDs` | one value per run of the note window, named with the process number and `explorernote.exe`, holding the program's path and graphics details | the AMD graphics driver, for every program that draws with DirectX. It keeps a short rolling list: 38 values on 2026-12-26, 36 of them from the Phase 3 checks | after: not foreseen. Left alone, since they are the driver's own records |
+| Registry values | `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache` | `FriendlyAppName` and `ApplicationCompany` for the debug build's `ExplorerNote.exe` | Windows, the first time the debug build was started through the shell. Foreseen for the installed app in the table above | after, for the debug build. Removed together with the app's own entries in Phase 6 |
+| Folders | `C:\ProgramData\Microsoft\Windows\WER\ReportArchive\AppCrash_ExplorerNote.exe_*` | seven crash reports | Windows Error Reporting, when the debug build crashed seven times on 2026-12-26 while Phase 3 was being fixed: three times opening a note, four times closing one | after: not foreseen. Kept, as Windows' own records. Windows Error Reporting may send such reports to Microsoft, depending on this machine's diagnostic data setting |
 | Folder | `%USERPROFILE%\.templateengine\` | `packages\`, empty, and `dotnetcli\11.0.101\`, the SDK's template cache | `packages\` by the SDK during the first build on 2026-12-26, `dotnetcli\` by the one `dotnet new sln` in Phase 2 | after: neither was foreseen. Found by checking the user profile after `dotnet new`. No more `dotnet new` commands are planned; project files are written by hand |
 | File | `%APPDATA%\NuGet\NuGet.Config` | NuGet's default settings, pointing at nuget.org | NuGet, at the first restore | before |
 | Folders | `%LOCALAPPDATA%\NuGet\v3-cache\`, `%LOCALAPPDATA%\NuGet\plugins-cache\` | NuGet's download caches | NuGet, at the first restore | before |
@@ -363,9 +378,10 @@ Uninstall never touches a note. Afterward notes are files with a visible `.xnote
 | Files | Invalid UTF-8 opens read-only with a warning | yes | |
 | Sorting | `StrCmpLogicalW` orders the test names; `#` versus `!` recorded | yes | |
 | Sorting | The real Explorer window shows the same order | | yes |
-| Window | Each maximize route does nothing | | yes |
+| Window | Each maximize route does nothing | the requests themselves, sent to the window | the keys and a real drag |
 | Window | Text left alone for the autosave delay is on disk after the process is killed | yes, with a script | |
-| Window | Save into a read-only folder keeps the note open with a reason | | yes |
+| Window | Save into a read-only folder keeps the note open with a reason | yes, with a script | |
+| Window | Esc and a click outside save and close; Alt+Tab does not | | yes |
 | Hotkey | Does nothing outside Explorer and the keys reach that program | | yes |
 | Hotkey | Lands in the active tab with two windows and several tabs open | | yes |
 | Hotkey | This PC and a read-only folder create nothing and say why | | yes |
@@ -386,6 +402,14 @@ The tests also cover cases the list above did not name:
 - shortening that never splits an emoji, and the 255 character limit on a single name
 
 The first run had one failure, a real bug: a byte order mark at the start of a file was not dropped, because the check compared against an encoder set up to have no mark. It now compares against the three bytes themselves.
+
+Phase 3 result, 2026-12-26: `tests/WindowChecks/Run-WindowChecks.ps1` opens real note windows and checks them without simulated keys or mouse input: text is read and set through UI Automation, maximize and resize requests are sent to the window itself, and a scratch folder is made read-only by denying the right to create files in it. Since the last fix, the checks ran six times with no crash. Five runs passed 26 of 26. One failed a single check, the paper color read from the screen, because the note had opened behind another window; the script now brings the note forward before reading the screen. The list of what a person must try by hand is at the end of `tests/WindowChecks/result.md`.
+
+Problems found and fixed on the way:
+
+- The window failed to open twice: a color it used was defined where the resize grip could not see it, and subscribing to the newer high contrast notification fails in a desktop app.
+- The cursor started in the title instead of the text, because focus was set before the window's content had loaded.
+- Closing right after the title changed crashed the program: a step queued by the title change ran after the window was gone. Queued steps now do nothing once the note is closing, and the checks now require exit code 0 on every close.
 
 ## 8. Risks
 
@@ -417,7 +441,7 @@ Outcome after Phase 1, by risk number:
 | --- | --- |
 | 1 Small experiments | Tools installed, `git init` done with a `.gitignore` that re-includes what the global excludes hide. Every experiment in section 8 has a written result in section 11. Every registry entry and scratch file the experiments made is removed |
 | 2 Note files | `ExplorerNote.Core` builds and every test in section 7 marked `runs by itself` under Names and Files passes. Done 2026-12-26: 109 of 109 |
-| 3 Sticky note window | The window shows the note in the chosen look, saves on the autosave delay, click outside and Esc, renames from the title, refuses to maximize by every route, and reports failed saves |
+| 3 Sticky note window | The window shows the note in the chosen look, saves on the autosave delay, click outside and Esc, renames from the title, refuses to maximize by every route, and reports failed saves. Done 2026-12-26 for everything a script can check: 26 of 26 window checks pass. The keyboard and mouse routes wait for the owner |
 | 4 Movement | Lift, tilt and settle measured as smooth, all off when Windows animations are off, and dragging never closes |
 | 5 Hotkey and Explorer | The file type is registered for development, the hotkey creates a note in the active tab and starts rename mode, the prefix returns, and every row of the places table behaves as written |
 | 6 Install, uninstall, tests | `--install` and `--uninstall` leave matching registry exports, notes survive uninstall, every test in section 7 is run, and `README.md` exists |
