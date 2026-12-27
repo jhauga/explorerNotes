@@ -1,6 +1,6 @@
 # Experiment E, fallback data point: a borderless, see-through WPF window holding a paper rectangle with a soft
 # shadow, moved and tilted along a path for a few seconds while frame times are measured.
-# This is the WPF fallback named in PLAN.md section 3. The WinUI 3 version needs the .NET SDK and runs later.
+# This is the WPF fallback named in PLAN.md section 3. The WinUI 3 version is Run-WinUI.ps1.
 # Run with: powershell -STA -File Run-Wpf.ps1
 # The window appears in the bottom-right corner of the primary monitor for about four seconds, then closes.
 

@@ -76,9 +76,11 @@ Reasons, in order:
 2. Its animations run on the compositor thread, which is the better starting point for a smooth lift and tilt.
 3. The target framework, SDK and Windows App SDK versions can be copied from PowerToys today, so the code builds in both places.
 
-Phase 1 status: the WPF fallback measured 59.7 frames per second on this machine (section 11, experiment E). The WinUI 3 measurement waits for the .NET SDK and runs first once it is installed.
+Confirmed in Phase 1 (section 11, experiment E): WinUI 3 drew the borderless, see-through window with its tilting paper and soft shadow at 60.0 frames per second, with no slow frame, and the margin showed exactly what was behind it. The WPF fallback measured 59.7 frames per second with two slow frames. The recommendation stands and the WPF fallback is not needed.
 
-What would change the recommendation: the see-through window experiment in Phase 1. If WinUI 3 cannot draw a borderless, see-through window with a tilting paper rectangle and a soft shadow smoothly on this machine, the note window alone is built in WPF, and the rest of the app stays as planned. PowerToys still ships WPF, so that fallback does not block the later move.
+What would still change it: a later phase finding that something the window needs, such as the click-outside detection or the drag, cannot be done in WinUI 3. Then the note window alone would be built in WPF, which PowerToys still ships, and the rest of the app would stay as planned.
+
+The see-through window is made the same way PowerToys' own shared `TransparentWindow` class makes its overlays: no frame, no Windows 11 border or corner rounding, a tool window so it stays out of the taskbar, and the `TransparentTintBackdrop` from the WinUIEx helper library, which PowerToys pins at version 2.9.3.
 
 ### Versions to target
 
@@ -94,7 +96,8 @@ Taken from the PowerToys repository on 2026-12-26:
 | Windows App SDK | 2.7.2 | `Directory.Packages.props` |
 | Runtime identifiers | win-x64, win-arm64 | `src/Common.Dotnet.props` |
 | Warnings | Treated as errors | `src/Common.Dotnet.props` |
-| Test framework | TODO: confirm which test framework PowerToys uses for C# unit tests before Phase 2 | |
+| Helper library for windows | WinUIEx 2.9.3 | `Directory.Packages.props` |
+| Test framework | MSTest 4.5.3, with Moq 4.18.4 for stand-ins. A test project is an `Exe`, as in PowerToys | `Directory.Packages.props`; `src/modules/AdvancedPaste/AdvancedPaste.UnitTests/AdvancedPaste.UnitTests.csproj` references `MSTest` and `Moq` |
 
 ## 4. Folder Layout
 
@@ -312,6 +315,19 @@ Created by the experiments on 2026-12-26 and removed when they ended. Each row i
 | Registry values | `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache` | one value naming `stub.cmd` | Windows itself, during experiment B | [x] |
 | Registry value | `HKCU\Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts` | `ExplorerNote.Experiment_.xnote`, not foreseen, found by the after-use snapshot | Windows itself, during experiment B | [x] |
 
+### Development machine
+
+Created on the development machine by the build tools, not by the app. The app's `--uninstall` never touches them. They stay for as long as the project is built here, and go when the tools are uninstalled or the caches are cleared with `dotnet nuget locals all --clear`.
+
+| Kind | Path | What | Created by | Listed |
+| --- | --- | --- | --- | --- |
+| Folder | `C:\Program Files\dotnet\sdk\11.0.101\` and the 11.0.1 runtimes beside the existing ones | the .NET SDK | `winget`, on 2026-12-26, with the owner's yes to decision 11 | before |
+| Folder | `C:\Program Files\Microsoft Visual Studio\18\Community\` | the `.NET desktop development` workload and the `Windows App SDK C# Templates` component added to the existing installation | the Visual Studio Installer, with the owner's yes to decisions 12 and 13 | before |
+| Folder | `%USERPROFILE%\.dotnet\` | the SDK's first-run marker files and telemetry store | the SDK's first command, on 2026-12-26 | after: the first `dotnet --list-sdks` that confirmed the install created it. Every later `dotnet` command in this project runs with `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` set for that command only |
+| Folder | `%USERPROFILE%\.nuget\packages\` | downloaded packages: `Microsoft.WindowsAppSDK` 2.7.2 and its parts, `WinUIEx` 2.9.3, and the test packages from Phase 2 on. The folder already existed; new package folders are added inside it | NuGet, at the first restore | before |
+| File | `%APPDATA%\NuGet\NuGet.Config` | NuGet's default settings, pointing at nuget.org | NuGet, at the first restore | before |
+| Folders | `%LOCALAPPDATA%\NuGet\v3-cache\`, `%LOCALAPPDATA%\NuGet\plugins-cache\` | NuGet's download caches | NuGet, at the first restore | before |
+
 After install and after uninstall the app calls the documented association-changed notification, so icons and the Type column refresh without restarting Explorer.
 
 Uninstall never touches a note. Afterward notes are files with a visible `.xnote` extension and a blank icon. Double-clicking one asks which program to open it with; Notepad reads it as plain text. The README says so.
@@ -361,12 +377,12 @@ Riskiest first. Each has the Phase 1 experiment that tests it and the fallback i
 Outcome after Phase 1, by risk number:
 
 1. Resolved. The active tab is found by Z order and rename mode starts through the view's select call, in front or behind other windows. Both creation routes work. See section 11, A.
-2. Open. The WPF fallback runs at 60 frames per second here; the WinUI 3 measurement waits for the SDK. See section 11, E.
+2. Resolved. WinUI 3 runs the see-through, tilting window at 60 frames per second with no slow frame. See section 11, E.
 3. Resolved. The extension stays hidden with extensions switched on, the icon shows at both sizes, nothing asked for elevation. See section 11, B.
 4. Resolved. Windows' own previewer shows every case, with no byte order mark needed. See section 11, D.
 5. Resolved. `#` sorts below `!` and above everything else tested; the default stays. See section 11, C.
 6. Not yet tested; it belongs to Phase 5.
-7. Open until the SDK is installed.
+7. Resolved. The .NET 11 SDK 11.0.101 built the WinUI 3 probe with Windows App SDK 2.7.2 and WinUIEx 2.9.3, the versions PowerToys pins, with no warnings, from the command line alone.
 
 ## 9. Build Order
 
@@ -392,13 +408,13 @@ Found on this machine on 2026-12-26: no .NET SDK, Visual Studio Community 2026 v
 
 The Visual Studio Installer asks for administrator rights. That is the tool install, not the app; the app itself never does.
 
-Status on 2026-12-26: none of the three is installed yet. The owner is asked before each one, and experiments A to D ran without them.
+Status on 2026-12-26: all three are installed, each after the owner's yes in the decisions file. The SDK came through `winget`, which asked Windows for administrator rights by itself. The Visual Studio Installer refused to run its `--passive` mode without administrator rights (exit code 5007, "Commands with --quiet or --passive should be run elevated from the beginning"), changed nothing, and succeeded when started elevated with the same arguments. `vswhere` now reports both the workload and the component on Visual Studio 18.11.3.
 
-If the owner prefers the smallest install: the .NET SDK alone builds and runs the project from the command line with `dotnet build`. The Visual Studio pieces add debugging.
+The .NET SDK alone builds and runs the project from the command line with `dotnet build`. The Visual Studio pieces add debugging.
 
 ## 11. Experiment Results
 
-All five experiments ran on 2026-12-26 on the machine described in section 10, with PowerShell and the registry only, since the .NET SDK is not installed yet. The scripts and their raw results are under `experiments/`, one folder per experiment, with a shared helper in `experiments/shared/`. Every registry entry and scratch file they created was removed afterward; a registry snapshot taken before the first experiment and one taken after the cleanup are identical.
+All five experiments ran on 2026-12-26 on the machine described in section 10. A to D and the WPF half of E used PowerShell and the registry only, before the .NET SDK was installed. The WinUI 3 half of E ran after the install, as a small C# program. The scripts and their raw results are under `experiments/`, one folder per experiment, with a shared helper in `experiments/shared/`. Every registry entry and scratch file they created was removed afterward; a registry snapshot taken before the first experiment and one taken after the cleanup are identical.
 
 ### A: the active tab, a new note, rename mode
 
@@ -483,10 +499,26 @@ All five experiments ran on 2026-12-26 on the machine described in section 10, w
 
 ### E: a see-through window that tilts
 
-**Tried.** The WinUI 3 version needs the .NET SDK, which is not installed yet, so it has not run. As the fallback data point named in section 3, a WPF window with `AllowsTransparency`: a 280 by 280 paper with a drop shadow inside a 40 pixel transparent margin, moved, scaled and tilted on every frame for four seconds.
+**Tried.** The same window twice, once per toolkit: a 280 by 280 pale yellow paper with a soft drop shadow, inside a 40 pixel transparent margin, with no frame. For four seconds, on every frame, the window moved along a circle while the paper scaled up 3 percent, tilted up to 3 degrees with the motion, and its shadow grew, then settled for the last 200 milliseconds. Each frame's time was taken from the toolkit's own once-per-frame event on the main thread, the harder path, since the app will run its lift and tilt on the compositor instead.
 
-**Happened.** 239 frames. Average frame time 16.75 milliseconds, which is 59.7 frames per second on a 60 Hz screen. 18.2 milliseconds at the 95th percentile. Worst frame 82.66 milliseconds. Two frames longer than 33.4 milliseconds, both at startup.
+- WPF: a window with `AllowsTransparency`, timed from the moment it loaded, so its startup frames count.
+- WinUI 3: a window made see-through the way PowerToys' shared `TransparentWindow` does it (section 3), with a composition drop shadow, built with the .NET 11 SDK against Windows App SDK 2.7.2 and WinUIEx 2.9.3. It rested for 700 milliseconds before the four timed seconds, so its startup frames do not count. During the rest, a screen capture of the window's rectangle was compared with one taken just before the window appeared.
 
-**Means for the design.** The WPF fallback is smooth on this machine. The WinUI 3 measurement is still owed and decides whether the fallback is needed. It runs as the first step after the SDK is installed. TODO: WinUI 3 measurement of the same window.
+**Happened.**
 
-**Evidence.** `experiments/e-transparent-window/result-wpf.md`.
+| | WPF | WinUI 3 |
+| --- | --- | --- |
+| Frames | 239 | 240 |
+| Average frame time | 16.75 ms, 59.7 per second | 16.67 ms, 60.0 per second |
+| 95th percentile | 18.2 ms | 16.82 ms |
+| Worst frame | 82.66 ms | 17.57 ms |
+| Frames over 33.4 ms, two screen refreshes | 2, both at startup | 0 |
+
+- The WinUI 3 window's margin was truly see-through: all 256 sampled pixels in its four corners matched what was behind the window before it appeared. The paper's center read exactly `#FFF5B8`.
+- The soft shadow is drawn and blends with what is behind: over a white window behind the note's left edge, the ten pixels beside the paper fade from `#FBFBFB` to `#F0F0F0`.
+- The screen was at 125 percent scaling, and the window sized itself correctly to 450 by 450 physical pixels for 360 by 360 at 100 percent.
+- The Visual Studio components were not needed for any of this; the SDK alone built and ran it.
+
+**Means for the design.** WinUI 3 stays the toolkit, and the WPF fallback is not needed. The note window copies the PowerToys recipe for a see-through window. The startup frames are left for Phase 4 to measure, where the real window's lift starts on a click rather than at launch.
+
+**Evidence.** `experiments/e-transparent-window/result-wpf.md` and `result-winui.md`. The WinUI 3 probe is `experiments/e-transparent-window/winui/`, run by `Run-WinUI.ps1`. A capture of the window at rest is in the same folder, kept out of git because it shows what was on this machine's screen behind the note.
