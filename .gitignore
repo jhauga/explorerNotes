@@ -1,0 +1,26 @@
+# Owner tooling kept out of the repository
+.claude/
+.dump/
+.tmp/
+task.bat
+*.code-workspace
+
+# Build output
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+
+# Private files
+docs/POWERTOYS-SUBMISSION.md
+
+# The global excludes file on the development machine hides these. The project needs them tracked.
+!.gitignore
+!*.sln
+!*.slnx
+
+# Experiment evidence that holds machine-specific paths or screenshots
+experiments/**/*.png
+experiments/**/stub-log.txt
+experiments/**/registry-*.txt

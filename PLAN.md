@@ -1,0 +1,492 @@
+# Explorer Note: Plan
+
+Written 2026-12-26. The owner answered the ten questions in section 2 the same day and chose the recommended option everywhere, and approved this file as a whole on 2026-12-26. Where this file and the prompt that produced it disagree about design, this file wins.
+
+## 1. Summary
+
+Explorer Note puts sticky notes in Windows File Explorer.
+
+A note is a small text file with its own icon and a hidden extension. It looks like a sticky note in a folder, not like a document. You use it like this:
+
+1. In File Explorer, press Ctrl+Shift+Alt+N.
+2. A new note appears in the folder you are looking at. Its name is already selected, so you type a title and press Enter.
+3. Double-click the note. A small sticky note window opens, showing the title in bold on the first line, then an empty line, then the cursor. Type whatever you want.
+4. Click anywhere outside the note, or press Esc. The note saves and closes.
+
+The note's title is its file name. The note's text is the file's content, saved as plain text, so any text editor can read it even if Explorer Note is gone.
+
+The first product is a standalone Windows app that installs for one user and asks for no administrator rights. It is built so that it can later become a module of Microsoft PowerToys, a free Microsoft toolkit of Windows utilities.
+
+Terms used in this file, each defined once:
+
+- **Explorer**: Windows File Explorer, the program that shows folders and files.
+- **Extension**: the part of a file name after the last dot, such as `.txt`. Windows uses it to pick the file's icon and the program that opens it.
+- **Registry**: the Windows settings database. Programs register file types there. `HKEY_CURRENT_USER` (short: HKCU) is the part that belongs to the signed-in user and needs no administrator rights.
+- **ProgID**: the registry name Windows gives a file type, such as `ExplorerNote.Note`. The extension points at the ProgID, and the ProgID holds the icon, the display name and the program to open the file with.
+- **Preview pane**: the panel on the right side of Explorer that shows a file's content without opening it.
+- **Toolkit**: the set of building blocks used to draw windows and controls. The two candidates here are WPF and WinUI 3, both from Microsoft, both used from the C# programming language.
+- **PowerToys module**: one utility inside PowerToys, with its own on/off switch and settings page.
+
+## 2. Decisions for the Owner
+
+Each row is one question. The recommended option is listed first. The owner answered on 2026-12-26 and chose option (a), the recommended one, in every row. The Choice column records it.
+
+| # | Question | Options (recommended first) | Why | Choice |
+| --- | --- | --- | --- | --- |
+| 1 | Windows and PowerToys versions. Found: Windows 11 Pro 26H2, build 26300.10251. PowerToys 0.102.3001.0, per user. Should the app also work on other Windows versions? | (a) Windows 11 only, version 22H2 or later, because Explorer tabs arrived in 22H2 and the hotkey logic depends on them. (b) Also Windows 10, build 19041 or later, which is PowerToys' own minimum. | Windows 10 has no Explorer tabs and a different context menu. Supporting it is extra testing on a machine we do not have. PowerToys still supports it, so option (b) matters only when the module is submitted. | a |
+| 2 | Standalone or fork. The folder is not a git repository, so it is standalone. Confirm, and confirm `git init` on branch `main` at the start of Phase 1. | (a) Yes, standalone, `git init` in Phase 1. (b) Something else. | A fork of PowerToys would carry its whole build. The PowerToys guide itself says to build the module in its own project first. | a |
+| 3 | Note look. See section 5.4 for the full recommendation: pale yellow paper, 280 by 280 pixels, Segoe UI Variable text, soft shadow, 4 pixel corners. | (a) The recommended look. (b) Pale blue paper instead of yellow, which follows this repository's own color guide for web pages. (c) Describe a different look. | A sticky note is yellow in most people's minds, and Windows' own Sticky Notes app defaults to yellow. The repository's color guide forbids yellow backgrounds, but it applies to HTML and CSS files, not to this app. The owner decides which matters more. | a |
+| 4 | One note open at a time? Clicking outside a note saves and closes it. To open a second note you click in Explorer, which is a click outside the first. So a second note always closes the first unless an exception is made. | (a) One at a time. Simple and predictable. (b) Clicks inside any Explorer window do not count as outside, so several notes can be open. Clicking anything else closes them all. | Option (b) is more flexible but makes the rule harder to explain, and a user who wants to see two notes can open the file in Notepad as well. | a |
+| 5 | Notes and git in other projects. A note dropped in a code folder would show up as an untracked file in git. | (a) Add one line, `*.xnote`, to the global excludes file at `%USERPROFILE%\.gitignore_global`. Every repository on this machine then ignores notes. (b) Nothing. The owner adds a rule per project when needed. (c) A per-project rule, written by hand each time. | The global file already holds personal rules like `task.bat`, so one more fits. It is edited only on a yes, and nothing else in it changes. | a |
+| 6 | Installing tools. The .NET SDK is missing and Visual Studio lacks two components. Section 10 lists them. | (a) The agent installs them with `winget` and the Visual Studio Installer, asking before each one. Both installers ask Windows for administrator rights, which is normal for developer tools. (b) The owner installs them. | Installing takes a while and needs the admin prompt accepted. Either way the exact names and versions are in section 10. | a |
+| 7 | Extension name. `.xnote` is not registered on this machine. On the web it belongs to the preference file of XNote, a note add-on for the Thunderbird email program. That file lives inside Thunderbird's profile folder and is not a document people keep in their own folders. Sources: file-extensions.org, file-extension.info, both general file extension databases. | (a) Keep `.xnote`. The clash is with a hidden settings file, and file types are registered per user, so nothing on this machine is affected. (b) `.enote` for Explorer Note. A web search found no use of it. (c) `.xplnote`. A web search found no use of it either. | Per-user registration cannot break another program's files, and the name is one constant in the code, so changing it later is cheap. | a |
+| 8 | Right-click menu entry. Explorer's `New` submenu can gain an `Explorer Note` entry. Windows then creates the file and starts the rename itself, with no hotkey. | (a) Include it as an extra beside the hotkey. It costs one registry key and gives a mouse-only way in. (b) Hotkey only. | PowerToys ships a module called New+ that adds template files to the same menu. The entry here is plain Windows behavior, not New+, and does not conflict with it. | a |
+| 9 | Start with Windows and the tray icon. The hotkey needs a process that is already running. | (a) Start with Windows through one registry value under HKCU, show a small icon in the notification area with `Open settings file` and `Quit`. (b) Start by hand only. Double-clicking a note still works, since Windows starts the app for the file. The hotkey works only after the app has been started once. | Without autostart the hotkey silently does nothing after a reboot, which looks like a bug. | a |
+| 10 | Default hotkey. Ctrl+Shift+Alt+N is free on this machine: no PowerToys module uses it, and Explorer's own new folder key is Ctrl+Shift+N. The agent knows of no Windows shortcut using it, but has not checked Microsoft's full published list; Phase 5 does. | (a) Ctrl+Shift+Alt+N. (b) Another combination, configurable anyway. | Four-key chords are rarely taken. The setting makes it changeable later. | a |
+
+Defaults that need no question (the owner can overrule any of them):
+
+- When focus leaves the note without a click, for example Alt+Tab or another program popping up, the note stays open. Its text is already saved.
+- A note opens centered on the mouse pointer, pushed inward until it is fully on that monitor.
+- The prefix is `#` with no space after it. The setting may hold any characters Windows allows in file names, or be empty.
+- A new note is named `New Note` until a title is typed. Pressing Enter without typing keeps that name.
+- Autosave runs one second after typing stops.
+- Settings live in a JSON file. There is no settings window in the first version; the tray menu opens the file in the default editor.
+
+## 3. Recommended Technology
+
+### What was compared
+
+| | C# with WPF | C# with WinUI 3 | C++ with Win32 |
+| --- | --- | --- | --- |
+| What it is | Microsoft's desktop toolkit from 2006, still maintained, used from C# | Microsoft's current Windows desktop toolkit, shipped in the Windows App SDK, used from C# | The lowest-level Windows programming interface, no toolkit |
+| See-through window with a tilting paper | One switch (`AllowsTransparency`) makes a window see-through. It has a history of slower drawing for such windows. Must be measured | See-through needs extra work: a transparent backdrop (the WinUIEx helper library offers one) or drawing through the Windows composition layer. Animations run on the compositor, off the main thread, which is good for smoothness. Must be measured | Full control, every pixel by hand. Most work by far |
+| Fit with PowerToys today | PowerToys still ships WPF helper libraries, and some older module windows were WPF. Its new module guide says module windows should use WinUI 3, not WPF | Matches. The two C# modules checked, Color Picker and Advanced Paste, are WinUI 3. Settings pages are WinUI 3. .NET version: PowerToys builds with the .NET 11 SDK 11.0.101 and targets `net11.0-windows10.0.26100.0` with Windows App SDK 2.7.2 | The module interface DLL that PowerToys loads is C++ regardless. New+ is pure C++ |
+| Tools on this machine | Needs the .NET SDK and the Visual Studio .NET desktop workload | Needs the same plus the Windows App SDK C# component. The Windows App Runtime 2.x is already installed on this machine, and the app can also carry its own copy | Visual Studio's C++ workload is already installed |
+| Per-monitor scaling | Supported, with some manual work | Supported natively | By hand |
+| Risk | Low build risk, medium animation risk | Medium build risk, medium animation risk | Low animation risk, high effort |
+
+### Recommendation
+
+**C# with WinUI 3** for the app, with the note logic in a plain C# library that uses no toolkit at all.
+
+Reasons, in order:
+
+1. It is what PowerToys modules use today, so the window can move into PowerToys with the least rewriting.
+2. Its animations run on the compositor thread, which is the better starting point for a smooth lift and tilt.
+3. The target framework, SDK and Windows App SDK versions can be copied from PowerToys today, so the code builds in both places.
+
+Phase 1 status: the WPF fallback measured 59.7 frames per second on this machine (section 11, experiment E). The WinUI 3 measurement waits for the .NET SDK and runs first once it is installed.
+
+What would change the recommendation: the see-through window experiment in Phase 1. If WinUI 3 cannot draw a borderless, see-through window with a tilting paper rectangle and a soft shadow smoothly on this machine, the note window alone is built in WPF, and the rest of the app stays as planned. PowerToys still ships WPF, so that fallback does not block the later move.
+
+### Versions to target
+
+Taken from the PowerToys repository on 2026-12-26:
+
+| Setting | Value | Source |
+| --- | --- | --- |
+| .NET SDK | 11.0.101, roll forward disabled | `global.json` in the repository root |
+| Target framework | `net11.0-windows10.0.26100.0` | `src/Common.Dotnet.props` |
+| Windows SDK package | 10.0.26100.87 | `src/Common.Dotnet.props` |
+| Minimum Windows version | 10.0.19041.0 | `src/Common.Dotnet.props` |
+| Windows this app supports | Windows 11 version 22H2 or later, the owner's choice in question 1. The PowerToys minimum above matters only when the module is submitted | section 2, question 1 |
+| Windows App SDK | 2.7.2 | `Directory.Packages.props` |
+| Runtime identifiers | win-x64, win-arm64 | `src/Common.Dotnet.props` |
+| Warnings | Treated as errors | `src/Common.Dotnet.props` |
+| Test framework | TODO: confirm which test framework PowerToys uses for C# unit tests before Phase 2 | |
+
+## 4. Folder Layout
+
+```text
+ExplorerNote/
+  .gitignore
+  PLAN.md
+  README.md
+  ExplorerNote.slnx                  Visual Studio solution
+  Directory.Build.props              target framework and warning settings, copied from PowerToys
+  assets/
+    note.ico                         the file type icon, several sizes in one file
+  src/
+    ExplorerNote.Core/               note logic only: no window, no hotkey, no registry
+      NoteName.cs                    title to file name and back, prefix rules, forbidden characters
+      NoteFile.cs                    create, read, save, rename, each one refusing to overwrite
+      NoteSort.cs                    the sort comparison Explorer uses, for tests
+      Result.cs                      a success or a human-readable failure reason
+    ExplorerNote.App/                the WinUI 3 app
+      Program.cs                     single instance, command line, hands a file to the running copy
+      Window/                        the sticky note window and its animation
+      Shell/                         talks to Explorer: active tab, create and rename
+      Hotkey/                        hears the hotkey only while Explorer is active
+      Registration/                  file type, start with Windows, uninstall entry
+      Settings/                      the JSON settings file
+      Tray/                          notification area icon and menu
+      Strings/en-us/Resources.resw   every piece of text the user sees
+  tests/
+    ExplorerNote.Core.Tests/         automated tests for the Core library
+  experiments/                       throwaway code from Phase 1, one folder each
+  docs/
+```
+
+Rules for the layout:
+
+- `ExplorerNote.Core` references nothing but .NET. It can be tested on any machine with the SDK, with no Explorer and no window.
+- The four folders `Hotkey`, `Registration`, `Settings` and `Tray` are the parts PowerToys replaces later. Each one sits behind one interface (`IHotkeyListener`, `IFileTypeRegistrar`, `IStartupRegistrar`, `ISettingsStore`), so the PowerToys version swaps in without touching `Window` or `Shell`.
+- Every string the user sees lives in `Resources.resw` from the first commit. PowerToys requires it and retrofitting is painful.
+
+## 5. Design
+
+Each fixed decision from the task is met as described, and each open point gets a stated choice.
+
+### 5.1 The file
+
+- **Extension**: `.xnote`, confirmed by the owner in question 7. One constant, `NoteFile.Extension`.
+- **Content**: the body only, as UTF-8 text. The title is never in the file. The empty line under the title in the window is display only; the file starts at the first character of the body.
+- **Byte order mark**: none. **Line endings**: CRLF, Windows style. Experiment D showed that Windows' text previewer handles files with and without a mark and both line endings, so the simplest choice stands.
+- **Not valid UTF-8**: the window opens the bytes decoded with replacement characters, shows a one-line warning under the title, and refuses to save until the user edits the text. Saving then writes clean UTF-8. The original bytes are never rewritten silently.
+- **Very large file**: above 1 MB the window opens read-only with a message that the file is too large for a sticky note and a button to open it in the default text editor. Nothing is written.
+
+### 5.2 Names
+
+A note is a note because of its extension. The prefix is a convention for sorting. A file with the extension and no prefix still opens, and its title is its whole name.
+
+Building a file name from a title:
+
+1. Replace forbidden characters. `:` becomes ` -` so that `NOTE: text` becomes `NOTE - text`. `/`, `\` and `|` become `-`. `"` becomes `'`. `<` and `>` become `(` and `)`. `*` and `?` are removed. Runs of spaces collapse to one.
+2. Trim spaces and dots from both ends. Windows drops trailing dots and spaces itself, so a name that ends in one would silently change.
+3. If the result is empty, use `New Note`.
+4. If the result, upper-cased, is one of Windows' reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`), append `_`. With the default prefix this cannot happen, since `#CON` is not reserved, but with an empty prefix it can.
+5. Add the prefix, unless the title already starts with it. A title the user typed as `#Groceries` becomes `#Groceries`, not `##Groceries`.
+6. Add the extension.
+7. If the full path would exceed Windows' limit, shorten the title from the end until it fits. The limit is 259 characters for the whole path unless the machine has long paths enabled; this machine has them enabled, but the app uses 259 so that notes copy safely to machines that do not.
+8. If a file with that name exists, append ` (2)`, then ` (3)`, and so on, the way Explorer does.
+
+Reading a title back: strip the extension, then strip the prefix if present. Everything else is the title. The `:` shown in the window is never part of the name.
+
+Renaming from the window: same steps. A rename that changes only upper and lower case is allowed and done directly, because Windows treats it as the same file. A rename onto a name another file holds is refused with a message; the note stays open with its title field still editable.
+
+Prefix setting rules:
+
+- Default `#`. May be empty. May hold any characters Windows allows in names. Leading and trailing spaces are kept, so `# ` is a valid choice. Experiment C showed that among `!`, `_`, `.`, `(`, `[`, `@`, digits and letters, only `!` sorts ahead of `#`.
+- Changing the setting does nothing to existing notes. They keep their names and still open. A later version may offer a rename-all command.
+
+### 5.3 Saving
+
+- Write to a temporary file in the same folder, named with a leading `~` and the hidden attribute, then replace the note with it in one step using the Windows replace-file call. If the computer loses power in the middle, the old note is whole and only the temporary file is left behind. The next open removes stale temporary files that belong to it.
+- Autosave one second after typing stops, and on close.
+- Only the note being saved is ever written. No other file is overwritten or deleted.
+- The window never holds the file open. It reads and closes when it opens, and touches the file again only at save time. Experiment D showed that any open write handle, even one that allows full sharing, makes the preview pane show nothing.
+- A failed save keeps the note open and shows the reason in one line under the title, for example `Cannot save: the folder is read-only`. The text stays in the window.
+
+### 5.4 The window
+
+**Look**, recommended with the graphic designer skill and chosen by the owner in question 3:
+
+| Part | Choice |
+| --- | --- |
+| Paper | Pale yellow, `#FFF5B8` in light mode. In dark mode a dimmer `#D9C86A` with dark text, since a bright square in a dark room is harsh. |
+| Text | Near-black `#1F2328` on both, which passes the WCAG contrast rule for body text with room to spare |
+| Size | 280 by 280 device-independent pixels at rest. Resizable by dragging the bottom-right corner, between 200 by 160 and 600 by 600 |
+| Title | Segoe UI Variable, semibold, 16 pixels, followed by `:` |
+| Body | Segoe UI Variable, regular, 14 pixels, line height 1.5. 14 pixels is Windows 11's own body size |
+| Padding | 16 pixels on all sides, 8 pixels between title and body |
+| Corners | 4 pixels. Real sticky notes are nearly square-cornered |
+| Shadow at rest | Offset 0 by 4, blur 12, black at 18 percent |
+| Shadow lifted | Offset 0 by 12, blur 28, black at 28 percent |
+| High contrast | Windows' own window colors, a 2 pixel border in the window text color, no shadow, no tilt |
+
+**Layout**: two fields drawn as one sheet. The title is a single-line field; the body is a multi-line field below it. There is no visible seam. This is chosen over one text area with a special first line because a single area makes Select All, undo and paste leak between title and body.
+
+- Down arrow on the title moves to the body. Up arrow on the body's first line moves to the title. Enter on the title finishes the title and moves to the body; it never inserts a line break into the title. Tab and Shift+Tab also move between the two.
+- Select All, undo and paste act on the field that has focus. A paste into the title keeps only its first line.
+- Esc saves and closes. Ctrl+S saves now.
+
+**Title edits** rename the file when focus leaves the title line, and on close. Not on every keystroke, because each keystroke would be a rename Explorer shows, and half-typed names collide more.
+
+**Closing**: a mouse click outside the window closes it, detected by a documented mouse hook on the app's own windows plus the window deactivation event. Dragging never closes: a drag starts inside the window, so the release outside is not a click outside. Alt+Tab and other focus loss without a click leave the note open. The app's own message boxes count as inside.
+
+**No maximize**: the window uses a borderless presenter with maximize and snapping turned off, so double-click, Win+Up, Win+Left, Win+Right, edge drag and the snap layouts menu all do nothing. The Phase 3 check tries each one.
+
+**Outside changes** while the note is open, caught by a file watcher on the folder:
+
+- Renamed or moved: the window follows the new name and updates its title.
+- Deleted: the window keeps its text. The next save recreates the file, and a one-line message says so.
+- Changed by another program: if the window has no unsaved edits, it reloads. If it does, it keeps the user's text, saves it, and writes the other version beside it as `<title> (conflict).xnote`, so neither text is lost.
+
+**Already open**: double-clicking a note that is already open brings its window forward.
+
+**Position**: centered on the mouse pointer when opened, then moved inward until fully inside that monitor's working area. Different scaling per monitor is handled by WinUI 3's per-monitor awareness; the experiment confirms it.
+
+**See-through margin**: the shadow and tilt need room, so the real window is the paper plus a 40 pixel margin on every side, and the margin is transparent. Clicks on the margin count as clicks on the note. This is the main animation risk and experiment E tests it.
+
+**Accessibility**: the title field is named `Note title` and the body `Note text` for screen readers. Everything works with the keyboard alone. With Windows' larger text setting, the fields grow and the paper grows with them up to the maximum size, then the body scrolls.
+
+### 5.5 Movement
+
+- Pick up: over 150 milliseconds the paper scales to 1.03 and the shadow goes from rest to lifted.
+- Drag: the paper tilts up to 3 degrees in the direction of movement, in proportion to speed, and eases back to 0 when the pointer slows.
+- Drop: over 200 milliseconds scale and shadow return to rest, with a slight overshoot.
+- Everything animates `transform` and `opacity` only, which stay on the compositor.
+- When Windows' `Show animations` setting is off, all three effects are off and the note moves plainly. The setting is read when the window opens and again when Windows reports that it changed.
+
+### 5.6 Explorer preview
+
+- The extension's registry entry gets `PerceivedType = text` and `Content Type = text/plain`. Windows then uses its own text previewer, `Windows TXT Previewer`, for the preview pane, the same way it does for `.txt` on a clean machine.
+- On this machine `.txt` is handled by PowerToys' Monaco previewer instead, because PowerToys registered itself on `.txt` directly. That does not reach `.xnote`, so the experiment must prove which handler drew the note by reading the registry and, if needed, the handler's process.
+- Tested in Phase 1, experiment D: an empty note, accents, emoji, a long line, a long note, with and without a byte order mark, both line endings, and a note held open by another program. All showed correctly through Windows' own previewer. Emoji appear as monochrome glyphs there, because that previewer draws with a plain text control; that is Windows' behavior and not changed here.
+- If the built-in previewer fails, the fallback is a small preview handler of our own, described in section 11 if it comes to that, and the owner is asked before it is built.
+
+### 5.7 Hotkey
+
+- The hotkey is registered with Windows only while an Explorer window is the active window, and unregistered the moment another program becomes active. A documented foreground-change notification drives the switch. Outside Explorer the keys reach whatever program is active, untouched.
+- Default Ctrl+Shift+Alt+N, read from settings.
+- Where the new note goes: the app lists Explorer's open folder views through the documented `ShellWindows` object and keeps the entries whose window is the active window. On Windows 11 one window holds several tabs and each tab is its own entry in that list. The active tab is the entry whose tab window (class `ShellTabWindowClass`) comes first in Z order among the window's children. Experiment A confirmed this on every switch and showed that visibility flags do not tell tabs apart, since every tab reports as visible. The folder path comes from that entry's view.
+- Rename mode: after creating the file, the app asks the same view to select the new item and put it in edit mode, through the view's documented select-item call with the edit flag. The view lists a new file about one second after it is created (experiment A measured 0.4 to 1.1 seconds), so the app asks every 50 milliseconds for up to three seconds. Edit mode opens even when the Explorer window is not in front.
+- Second way, confirmed in experiment A: Windows' own `New` menu handler, initialized on the folder and given the active view as its site, creates the file and starts the rename by itself. The hotkey does not use it, because the file it creates has a fixed name with no prefix. It is what runs when the user clicks `New > Explorer Note` with the mouse, and Windows handles that rename alone.
+- Detecting the end of the rename: a file watcher on the folder. A rename event with the new name means finished; the app then adds the prefix if the new name lacks it. The rename box closing with no rename event means cancelled or unchanged; experiment A saw no event for Esc and none for Enter with the name untouched. No event within 60 seconds also counts as cancelled. In both cases the file keeps its placeholder name, which already has the prefix. If adding the prefix would collide with an existing file, the app appends ` (2)` and so on; experiment A produced exactly this case by typing a title twice.
+
+Where notes can and cannot be created:
+
+| Place | What happens |
+| --- | --- |
+| A normal folder | Note created, rename started |
+| The desktop | Treated as a folder: the note lands on the desktop. The desktop view is found through `ShellWindows.FindWindowSW` with the desktop flag and reports the desktop folder as a normal path (experiment A) |
+| This PC, Home, Recycle Bin, a library root, search results | Not a real folder. The view reports a GUID path and `IsFileSystem` false, which is the test (experiment A saw this for This PC and the Recycle Bin). A small notification near the tray says `Open a folder first` |
+| A zip folder | Explorer shows it as a folder but files cannot be created in place. Same notification, with `Zip folders are read-only` |
+| A network share, a OneDrive folder | Treated as a folder. OneDrive syncs the file like any other |
+| A read-only folder | Creation fails. Notification: `This folder cannot be written to` |
+| Open and Save dialogs of other programs | They are not Explorer windows, so the hotkey is not registered there and the keys reach the dialog |
+
+### 5.8 The app
+
+- One background process. It is started by Windows at sign-in, as the owner chose in question 9, or by double-clicking a note. A second copy started for a file hands the path to the first through a named pipe and exits.
+- The tray icon menu holds `New note here` (acts like the hotkey), `Open settings file`, `About`, `Quit`.
+- Settings: `%LOCALAPPDATA%\ExplorerNote\settings.json`, created with defaults on first run. Fields: `prefix`, `hotkey`, `startWithWindows`, `paper` (the color choice). Edited by hand in the first version. PowerToys stores module settings as JSON under `%LOCALAPPDATA%\Microsoft\PowerToys\<module>\settings.json`, so the shape carries over.
+- Logs: `%LOCALAPPDATA%\ExplorerNote\logs\`, one file per day, kept for seven days.
+
+### 5.9 The move to PowerToys later
+
+| Part | Stays | PowerToys replaces it with |
+| --- | --- | --- |
+| Note logic (`Core`) | Yes | |
+| Sticky note window | Yes | |
+| Explorer integration (`Shell`) | Yes | |
+| Hotkey listening | | The runner's own hotkey system, with shortcut conflict detection |
+| Settings storage and tray | | The PowerToys Settings app and a WinUI 3 settings page |
+| File type registration | | The installer and the module's enable/disable calls |
+| Start with Windows | | PowerToys' own startup |
+| Strings | Yes, as `.resw` | Moved into the module's resource files |
+
+## 6. Install and Uninstall
+
+Everything created outside this repository is listed here before it is created. The app's `--install` switch writes the entries, `--uninstall` removes them. Experiments in Phase 1 use the same list with a test extension and remove their entries when they end.
+
+| Kind | Path | Value | Created by | Removed by |
+| --- | --- | --- | --- | --- |
+| Folder | `%LOCALAPPDATA%\Programs\ExplorerNote\` | the app's files | unzip by the owner, or the installer script | `--uninstall`, then the folder is deleted by the owner since the running program cannot delete itself |
+| Folder | `%LOCALAPPDATA%\ExplorerNote\` | `settings.json`, `logs\` | first run | `--uninstall` asks whether to keep settings |
+| Registry key | `HKCU\Software\Classes\.xnote` | default = `ExplorerNote.Note`; `PerceivedType` = `text`; `Content Type` = `text/plain` | `--install` | `--uninstall` |
+| Registry key | `HKCU\Software\Classes\.xnote\ShellNew` | `NullFile` = empty string. Adds `Explorer Note` to the `New` menu, as the owner chose in question 8 | `--install` | `--uninstall` |
+| Registry key | `HKCU\Software\Classes\ExplorerNote.Note` | default = `Explorer Note`; `NeverShowExt` = empty string; `FriendlyTypeName` = `Explorer Note` | `--install` | `--uninstall` |
+| Registry key | `HKCU\Software\Classes\ExplorerNote.Note\DefaultIcon` | default = path to `note.ico` | `--install` | `--uninstall` |
+| Registry key | `HKCU\Software\Classes\ExplorerNote.Note\shell\open\command` | default = `"<app path>\ExplorerNote.exe" "%1"` | `--install` | `--uninstall` |
+| Registry value | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | `ExplorerNote` = `"<app path>\ExplorerNote.exe" --background`. Start with Windows, as the owner chose in question 9 | `--install` | `--uninstall` |
+| Registry key | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ExplorerNote` | `DisplayName`, `DisplayVersion`, `UninstallString`, `NoModify`, `NoRepair` so it appears in Settings > Apps | `--install` | `--uninstall` |
+| Registry key | `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.xnote` | `OpenWithProgids`, `OpenWithList`, `UserChoice` | Windows itself, the first time a note is opened | `--uninstall` deletes the key |
+| Registry values | `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache` | entries naming `ExplorerNote.exe` | Windows itself | `--uninstall` removes values that name the app |
+| Registry key | `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs\.xnote` | recent notes | Windows itself | `--uninstall` deletes the key |
+| Registry value | `HKCU\Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts` | `ExplorerNote.Note_.xnote`, which records that Windows showed or suppressed its new-app notice for the type | Windows itself, when the type is first used (seen in experiment B) | `--uninstall` removes the value |
+| Global git excludes | `%USERPROFILE%\.gitignore_global` | one line, `*.xnote`, as the owner chose in question 5 | by hand, in Phase 1, after telling the owner which line is added | by hand |
+
+### Experiment entries, Phase 1
+
+Created by the experiments on 2026-12-26 and removed when they ended. Each row is ticked because its removal was confirmed: a registry snapshot taken before the first experiment and one taken after the cleanup are identical, and the scratch folder is gone.
+
+| Kind | Path | Value | Created by | Removed |
+| --- | --- | --- | --- | --- |
+| Folder | `%LOCALAPPDATA%\Temp\ExplorerNoteExperiments\` and the subfolders `sort`, `preview`, `rename-a`, `rename-b`, `readonly` | scratch files with the test names and test bodies | experiments A, C, D | [x] |
+| Registry key | `HKCU\Software\Classes\.xnote` | default = `ExplorerNote.Experiment`; `PerceivedType` = `text`; `Content Type` = `text/plain`; subkey `ShellNew` with `NullFile` | experiments B and D | [x] |
+| Registry key | `HKCU\Software\Classes\ExplorerNote.Experiment` | default = `Explorer Note (experiment)`; `NeverShowExt`; `FriendlyTypeName`; `DefaultIcon` pointing at `experiments-hidden-extension\placeholder.ico` in this repository; `shell\open\command` pointing at `experiments-hidden-extension\stub.cmd` in this repository | experiment B | [x] |
+| Registry key | `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.xnote` | whatever Windows adds when a note is opened | Windows itself, during experiment B | [x] |
+| Registry key | `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs\.xnote` | whatever Windows adds when a note is opened | Windows itself, during experiment B | [x] |
+| Registry values | `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache` | one value naming `stub.cmd` | Windows itself, during experiment B | [x] |
+| Registry value | `HKCU\Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts` | `ExplorerNote.Experiment_.xnote`, not foreseen, found by the after-use snapshot | Windows itself, during experiment B | [x] |
+
+After install and after uninstall the app calls the documented association-changed notification, so icons and the Type column refresh without restarting Explorer.
+
+Uninstall never touches a note. Afterward notes are files with a visible `.xnote` extension and a blank icon. Double-clicking one asks which program to open it with; Notepad reads it as plain text. The README says so.
+
+## 7. Tests
+
+| Area | Test | Runs by itself | Needs the owner |
+| --- | --- | --- | --- |
+| Names | `NOTE: text` becomes `#NOTE - text.xnote` | yes | |
+| Names | Each forbidden character maps as section 5.2 says | yes | |
+| Names | Empty title becomes `New Note`; a title of only spaces and dots too | yes | |
+| Names | `CON`, `com1`, `Nul` with an empty prefix gain `_`; with `#` they do not | yes | |
+| Names | A title that already starts with the prefix is not doubled | yes | |
+| Names | A path that would exceed 259 characters is shortened from the title's end | yes | |
+| Names | A taken name gets ` (2)`, a taken ` (2)` gets ` (3)` | yes | |
+| Names | Title read back from `#Title.xnote`, `Title.xnote` and `#.xnote` | yes | |
+| Files | Create refuses an existing path | yes | |
+| Files | Save writes through a temporary file, and a save interrupted partway leaves the old file whole and no temporary file behind after the next open | yes, by killing a fake writer mid-write | |
+| Files | A body with accents and emoji comes back byte for byte | yes | |
+| Files | Rename onto a taken name is refused; case-only rename succeeds | yes | |
+| Files | Invalid UTF-8 opens read-only with a warning | yes | |
+| Sorting | `StrCmpLogicalW` orders the test names; `#` versus `!` recorded | yes | |
+| Sorting | The real Explorer window shows the same order | | yes |
+| Window | Each maximize route does nothing | | yes |
+| Window | Text left alone for the autosave delay is on disk after the process is killed | yes, with a script | |
+| Window | Save into a read-only folder keeps the note open with a reason | | yes |
+| Hotkey | Does nothing outside Explorer and the keys reach that program | | yes |
+| Hotkey | Lands in the active tab with two windows and several tabs open | | yes |
+| Hotkey | This PC and a read-only folder create nothing and say why | | yes |
+| Install | Registry export before install matches export after uninstall | yes, with a script | |
+| Preview | Each case in section 5.6 shows in the pane | | yes |
+
+## 8. Risks
+
+Riskiest first. Each has the Phase 1 experiment that tests it and the fallback if the experiment fails.
+
+| # | Risk | Experiment | Fallback |
+| --- | --- | --- | --- |
+| 1 | Finding the active tab's folder and starting rename mode through Explorer's documented objects may not work on Windows 11 tabs, or the new file may not be visible in time | A: two windows, several tabs each, both ways of creating | Create the file, select it, and tell the user to press F2. Or rely on the `New` menu entry, which the owner already chose as an extra in question 8, as the only way in |
+| 2 | WinUI 3 may not draw a borderless, see-through window with a tilting paper and soft shadow smoothly | E: borderless see-through window with a dragged, tilting rectangle; frame timing measured | Build the note window in WPF and keep the rest. Or drop the transparent margin: an opaque rounded window with lift and shadow drawn inside it, no tilt |
+| 3 | The hidden extension or the icon may not behave per user, or Explorer may show the extension with `File name extensions` on | B: register under HKCU with `NeverShowExt` and a placeholder icon | Windows' own `.lnk` and `.url` types hide their extensions this way, so failure is unlikely. If it fails, show the extension and change the plan's wording |
+| 4 | Windows' text previewer may not pick up a new extension marked as text, or may mangle UTF-8 without a byte order mark or emoji | D: register a test extension as text and try every case | Write with a byte order mark if that alone fixes it. Otherwise a small preview handler of our own, after asking the owner |
+| 5 | `#` may not sort where expected, or `!` may beat it | C: real names in a real Explorer window plus `StrCmpLogicalW` | Change the default prefix, since it is a setting |
+| 6 | Registering the hotkey only while Explorer is active may miss the first keypress right after switching | A, as a side check | A low-level keyboard hook that passes every key through except the hotkey while Explorer is active, which is what PowerToys does |
+| 7 | The .NET 11 SDK and Windows App SDK tooling may not build cleanly on this machine | Setup step of Phase 1 | Fall back to the .NET 10 SDK already compatible with the installed runtime, and note the difference from PowerToys |
+
+Outcome after Phase 1, by risk number:
+
+1. Resolved. The active tab is found by Z order and rename mode starts through the view's select call, in front or behind other windows. Both creation routes work. See section 11, A.
+2. Open. The WPF fallback runs at 60 frames per second here; the WinUI 3 measurement waits for the SDK. See section 11, E.
+3. Resolved. The extension stays hidden with extensions switched on, the icon shows at both sizes, nothing asked for elevation. See section 11, B.
+4. Resolved. Windows' own previewer shows every case, with no byte order mark needed. See section 11, D.
+5. Resolved. `#` sorts below `!` and above everything else tested; the default stays. See section 11, C.
+6. Not yet tested; it belongs to Phase 5.
+7. Open until the SDK is installed.
+
+## 9. Build Order
+
+| Phase | What done means |
+| --- | --- |
+| 1 Small experiments | Tools installed, `git init` done with a `.gitignore` that re-includes what the global excludes hide. Every experiment in section 8 has a written result in section 11. Every registry entry and scratch file the experiments made is removed |
+| 2 Note files | `ExplorerNote.Core` builds and every test in section 7 marked `runs by itself` under Names and Files passes |
+| 3 Sticky note window | The window shows the note in the chosen look, saves on the autosave delay, click outside and Esc, renames from the title, refuses to maximize by every route, and reports failed saves |
+| 4 Movement | Lift, tilt and settle measured as smooth, all off when Windows animations are off, and dragging never closes |
+| 5 Hotkey and Explorer | The file type is registered for development, the hotkey creates a note in the active tab and starts rename mode, the prefix returns, and every row of the places table behaves as written |
+| 6 Install, uninstall, tests | `--install` and `--uninstall` leave matching registry exports, notes survive uninstall, every test in section 7 is run, and `README.md` exists |
+| 7 PowerToys instructions | `docs/POWERTOYS-SUBMISSION.md` exists, is ignored by git, and every unknown in it is a visible `TODO:` |
+
+## 10. Tools to Install
+
+Found on this machine on 2026-12-26: no .NET SDK, Visual Studio Community 2026 version 18.11 with the C++ desktop workload only, git 2.56.0, GitHub CLI 2.103.3, winget 1.30.320, Windows App Runtime 2.x present.
+
+| Tool | Exact name | Version | How | Why |
+| --- | --- | --- | --- | --- |
+| .NET SDK | Microsoft .NET SDK 11.0, winget id `Microsoft.DotNet.SDK.11` | 11.0.101, the version PowerToys pins | `winget install --id Microsoft.DotNet.SDK.11 --exact` | Builds everything. Without it no C# compiles |
+| Visual Studio workload | `.NET desktop development`, id `Microsoft.VisualStudio.Workload.ManagedDesktop` | Whatever Visual Studio 2026 18.11 ships | Visual Studio Installer, Modify, or `setup.exe modify --add Microsoft.VisualStudio.Workload.ManagedDesktop` | Debugging and designer support for C# |
+| Visual Studio component | `Windows App SDK C# Templates`, id `Microsoft.VisualStudio.Component.WindowsAppSdkSupport.CSharp` | Same | Same installer, `--add Microsoft.VisualStudio.Component.WindowsAppSdkSupport.CSharp` | WinUI 3 project support. PowerToys' own `.vsconfig` lists it |
+
+The Visual Studio Installer asks for administrator rights. That is the tool install, not the app; the app itself never does.
+
+Status on 2026-12-26: none of the three is installed yet. The owner is asked before each one, and experiments A to D ran without them.
+
+If the owner prefers the smallest install: the .NET SDK alone builds and runs the project from the command line with `dotnet build`. The Visual Studio pieces add debugging.
+
+## 11. Experiment Results
+
+All five experiments ran on 2026-12-26 on the machine described in section 10, with PowerShell and the registry only, since the .NET SDK is not installed yet. The scripts and their raw results are under `experiments/`, one folder per experiment, with a shared helper in `experiments/shared/`. Every registry entry and scratch file they created was removed afterward; a registry snapshot taken before the first experiment and one taken after the cleanup are identical.
+
+### A: the active tab, a new note, rename mode
+
+**Tried.** Two Explorer windows with two tabs each, all on scratch folders. Tabs were added through Explorer's own `Add New Tab` button by UI Automation and sent to their folders with the window object's documented `Navigate2` call. Each tab was selected in turn and the script asked which tab was active. Then it created an empty `#New Note.xnote` in the active tab's folder, asked the view to select it in edit mode, and ended the rename in four ways by posting messages to the rename box itself: a new name and Enter, a new name and Esc, Enter alone, and a name that collides once the prefix returns. A first run that simulated keystrokes was discarded, because simulated keystrokes go to whatever window is in front; the second run touches only its own windows. Also tried: Windows' own `New` menu handler for the type, the desktop view, This PC and the Recycle Bin in a tab, and a folder with write access denied.
+
+**Happened.**
+
+- Every tab reports as visible, so visibility cannot tell tabs apart. The active tab is the `ShellTabWindowClass` child that comes first in Z order under the Explorer window. This was right in four out of four switches.
+- The view listed the new file about one second after it was created: 376 to 1061 milliseconds over six tries. Until then the select call reports the item as missing.
+- Select with the edit flag opened the rename box with the whole name selected and no extension shown, even while the Explorer window was behind another window.
+- Enter with the name `Groceries` produced `Groceries.xnote`: Explorer keeps the hidden extension. The folder watcher reported one rename event. A plain rename then gave `#Groceries.xnote`.
+- Esc, and Enter with the name unchanged, closed the box with no rename event and left `#New Note 2.xnote` and `#New Note 3.xnote` as they were.
+- A second `Groceries` while `#Groceries.xnote` existed produced `Groceries.xnote` again, so the step that adds the prefix must handle a taken name.
+- Windows' `New` menu handler, initialized on the folder and given the active view as its site, created `New Explorer Note (experiment).xnote` and opened the rename box by itself. Without the site it created the file and started no rename.
+- The desktop view is reachable through `ShellWindows.FindWindowSW` with the desktop flag and reports the desktop folder as a normal path. No file was created there.
+- This PC and the Recycle Bin report a GUID path and `IsFileSystem` false, and the window's `LocationURL` is empty for both.
+- Creating a file in a folder with write access denied threw `UnauthorizedAccessException` and left nothing behind.
+
+**Means for the design.** Section 5.7 now says: active tab by Z order, polling for up to three seconds, rename end detected by the box closing plus the watcher, prefix collision handled with ` (2)`. Both creation routes work. The hotkey creates the file itself so that the placeholder already carries the prefix; the `New` menu entry stays as the mouse route, where Windows runs the rename on its own.
+
+**Evidence.** `experiments/a-active-tab-rename/result-run2.md` for the final run, `result.md` for the discarded first run, and a capture of the window in rename mode in the same folder, kept out of git because it shows this machine's folder names.
+
+### B: hidden extension and icon
+
+**Tried.** Registered `.xnote` and the ProgID `ExplorerNote.Experiment` under `HKCU\Software\Classes` with `NeverShowExt`, a generated placeholder icon with 16, 32, 48 and 256 pixel frames, and a stub opener that logs its arguments. Explorer's `File name extensions` option was on. The process was not elevated.
+
+**Happened.**
+
+- The shell's display name for `#Test note.xnote` is `#Test note`; for a `.txt` beside it, `Plain text.txt`. The Explorer view and a window capture agree.
+- Type column: `Explorer Note (experiment)`. The icon at 16 and 32 pixels is the yellow placeholder.
+- The item's default verb, which is what a double-click runs, started the stub with the full path of the note.
+- A rename through the shell object kept the extension, and experiment A showed the same for an in-place rename.
+- Windows added on its own: `Explorer\FileExts\.xnote` with empty `OpenWithList` and `OpenWithProgids` subkeys, a `MuiCache` value for the stub, and an `ApplicationAssociationToasts` value named `ExplorerNote.Experiment_.xnote`. Section 6 now lists all three for the app as well.
+- The preview handler association already resolved to Windows' text previewer, which experiment D then confirmed in use.
+
+**Means for the design.** Per-user registration works as planned. No wording changed. One registry row was added to section 6.
+
+**Evidence.** `experiments/b-hidden-extension/result.md`, with icon and window captures in the same folder, not in git.
+
+### C: sort order
+
+**Tried.** Sixteen files and two folders whose names start with `#`, `!`, `_`, `.`, `(`, `[`, `@`, digits and letters, in a scratch folder. An Explorer window sorted by name ascending, read back through the view's own item order, compared with `StrCmpLogicalW`.
+
+**Happened.** Folders first, whatever their names. Then the files in this order:
+
+1. `!bang.txt`
+2. `# spaced hash.txt`
+3. `#2 second hash.txt`
+4. `#hash note.txt`
+5. `(paren.txt`
+6. `.dot.txt`
+7. `@at.txt`
+8. `[bracket.txt`
+9. `_underscore.txt`
+10. `1digit.txt`
+11. `9digit.txt`
+12. `10digit.txt`
+13. `apple.txt`
+14. `lower.txt`
+15. `Upper.txt`
+16. `Zebra.txt`
+
+`StrCmpLogicalW` gives the identical order. `!` sorts before `#`. `#` sorts before every other tested character, including `_`, `.`, `(`, `[`, `@` and digits.
+
+**Means for the design.** `#` keeps the default. A user who wants notes above files that start with `!` can set the prefix to `!`. The automated sort tests use `StrCmpLogicalW`, which matched the real window exactly.
+
+**Evidence.** `experiments/c-sort-order/result.md`.
+
+### D: preview pane
+
+**Tried.** With `.xnote` registered as in B, with `PerceivedType` text and `Content Type` text/plain, eight notes in a scratch folder: empty, accents, emoji, a 2000 character line, 400 lines, UTF-8 with a byte order mark, LF line endings, CRLF line endings, plus a `.txt` for comparison. Each was selected in an Explorer window with the preview pane on, and the text shown in the pane was read back through UI Automation and compared with the file. Then one note was selected while another program held it open, in four sharing modes.
+
+**Happened.**
+
+- The association query names `{1531d583-8375-4d3f-b5fb-d23bbd169f22}`, `Windows TXT Previewer`, served by `shell32.dll`. The pane's previewer window belonged to `prevhost.exe` and was a `RICHEDIT50W` control. For the `.txt` the previewer window belonged to `PowerToys.MonacoPreviewHandler`. The note was drawn by Windows' own previewer and not by PowerToys.
+- All eight notes matched their files character for character once line endings were normalized. The byte order mark was not shown. Emoji render as monochrome glyphs in that previewer. The long line wraps and the long note scrolls.
+- Held open by a reader that allows shared reading and writing: still shown. Held open by a writer, in any sharing mode including full sharing: the pane showed nothing.
+
+**Means for the design.** No byte order mark. CRLF line endings. No custom preview handler. The note window must never keep a write handle open: it reads and closes when it opens, and writes through the temporary file only at save time. Sections 5.1, 5.3 and 5.6 say so.
+
+**Evidence.** `experiments/d-preview-pane/result.md` and a contact sheet of the pane for every case in the same folder, not in git.
+
+### E: a see-through window that tilts
+
+**Tried.** The WinUI 3 version needs the .NET SDK, which is not installed yet, so it has not run. As the fallback data point named in section 3, a WPF window with `AllowsTransparency`: a 280 by 280 paper with a drop shadow inside a 40 pixel transparent margin, moved, scaled and tilted on every frame for four seconds.
+
+**Happened.** 239 frames. Average frame time 16.75 milliseconds, which is 59.7 frames per second on a 60 Hz screen. 18.2 milliseconds at the 95th percentile. Worst frame 82.66 milliseconds. Two frames longer than 33.4 milliseconds, both at startup.
+
+**Means for the design.** The WPF fallback is smooth on this machine. The WinUI 3 measurement is still owed and decides whether the fallback is needed. It runs as the first step after the SDK is installed. TODO: WinUI 3 measurement of the same window.
+
+**Evidence.** `experiments/e-transparent-window/result-wpf.md`.
