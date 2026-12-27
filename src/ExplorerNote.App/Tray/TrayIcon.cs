@@ -76,6 +76,7 @@ internal sealed unsafe class TrayIcon : IDisposable
         data.Icon = _icon;
         Copy(AppStrings.AppName, data.Tip, 128);
         _added = NativeMethods.Shell_NotifyIconW(NativeMethods.NimAdd, &data);
+        DebugLog.Write($"tray icon added: {_added}");
         data.TimeoutOrVersion = NativeMethods.NotifyIconVersion4;
         _ = NativeMethods.Shell_NotifyIconW(NativeMethods.NimSetVersion, &data);
     }

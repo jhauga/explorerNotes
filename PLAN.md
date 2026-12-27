@@ -135,8 +135,9 @@ ExplorerNote/
   tests/
     ExplorerNote.Core.Tests/         automated tests for the Core library
     ExplorerNote.Core.FakeWriter/    a helper the tests end partway through a save
-    WindowChecks/                    scripts that drive the real app: Run-WindowChecks.ps1, Run-MotionChecks.ps1 and
-                                     Run-ExplorerChecks.ps1, with their latest results
+    WindowChecks/                    scripts that drive the real app: Run-WindowChecks.ps1, Run-MotionChecks.ps1,
+                                     Run-ExplorerChecks.ps1 and Run-InstallChecks.ps1, with their latest results
+  artifacts/                         the published app that --install copies from; not in git
   experiments/                       throwaway code from Phase 1, one folder each
   docs/
 ```
@@ -293,10 +294,11 @@ Where notes can and cannot be created:
 ### 5.8 The app
 
 - One background process per user. It is started by Windows at sign-in, as the owner chose in question 9, or by double-clicking a note, and keeps running after its note closes so the hotkey keeps working, until `Quit`. The first copy holds a named mutex and listens on a named pipe that only the same user can open (`PipeOptions.CurrentUserOnly`). A second copy, such as the one Windows starts for a double-clicked note, passes its command through the pipe, lets the first copy bring the note to the front with `AllowSetForegroundWindow`, and ends.
-- Command line: a note's path opens it; no arguments or `--background` runs in the background; `--new-note` acts like the hotkey; `--quit` ends the running copy; `--register` and `--unregister` add and remove the file type for development (section 6); `--install` and `--uninstall` come in Phase 6.
+- Command line: a note's path opens it; no arguments or `--background` runs in the background; `--new-note` acts like the hotkey; `--quit` ends the running copy; `--register` and `--unregister` add and remove the file type for development (section 6); `--install` and `--uninstall` install the app for the current user and remove it (section 6), with `--quiet`, `--keep-settings` and `--remove-settings`.
+- The published app is self-contained: about 530 files and 243 MB, since it carries its own .NET runtime and Windows App SDK, so nothing else needs installing. `--install` copies it from the folder it runs in.
 - The tray icon menu holds `New note here` (acts like the hotkey), `Open settings file` (opens it with whatever program opens `.txt` files), `About`, `Quit`. The tray icon is put back if File Explorer restarts.
 - Settings: `%LOCALAPPDATA%\ExplorerNote\settings.json`, created with defaults on first run and read again whenever it changes. Fields: `prefix`, `hotkey`, `startWithWindows`. The paper color is the owner's choice from question 3 and has no setting in the first version. A field that cannot be used, such as a prefix with a character Windows refuses or an unknown key combination, falls back to its default with a notification. PowerToys stores module settings as JSON under `%LOCALAPPDATA%\Microsoft\PowerToys\<module>\settings.json`, so the shape carries over.
-- Logs: not built. Debug builds write `debug.log` and `crash.log` beside the program, in the build output folder. TODO: decide in Phase 6 whether release builds keep a log in `%LOCALAPPDATA%\ExplorerNote\logs\`.
+- Logs: none in release builds, decided in Phase 6. The app's notifications and the note's own messages tell the user what went wrong, and a log folder would be one more thing left on the machine. Debug builds write `debug.log` and `crash.log` beside the program, in the build output folder. Every log line goes through one call, `DebugLog.Write`, so the PowerToys version can send it to PowerToys' own `Logger` in `src/common/ManagedCommon`, which every managed module there uses.
 
 ### 5.9 The move to PowerToys later
 
@@ -317,15 +319,15 @@ Everything created outside this repository is listed here before it is created. 
 
 | Kind | Path | Value | Created by | Removed by |
 | --- | --- | --- | --- | --- |
-| Folder | `%LOCALAPPDATA%\Programs\ExplorerNote\` | the app's files | unzip by the owner, or the installer script | `--uninstall`, then the folder is deleted by the owner since the running program cannot delete itself |
-| Folder | `%LOCALAPPDATA%\ExplorerNote\` | `settings.json`, `logs\` | first run | `--uninstall` asks whether to keep settings |
+| Folder | `%LOCALAPPDATA%\Programs\ExplorerNote\` | the app's files | `--install`, run from the published app folder, copies that folder here; run from here, it copies nothing | not by `--uninstall`, which runs from this folder and cannot delete it; uninstall says so and names the folder for the owner to delete |
+| Folder | `%LOCALAPPDATA%\ExplorerNote\` | `settings.json` | first run | `--uninstall` asks whether to keep the settings; `--keep-settings` or `--remove-settings` answers ahead. Removing deletes `settings.json`, then the folder only if nothing else is in it |
 | Registry key | `HKCU\Software\Classes\.xnote` | default = `ExplorerNote.Note`; `PerceivedType` = `text`; `Content Type` = `text/plain` | `--install` | `--uninstall` |
 | Registry key | `HKCU\Software\Classes\.xnote\ShellNew` | `NullFile` = empty string. Adds `Explorer Note` to the `New` menu, as the owner chose in question 8 | `--install` | `--uninstall` |
 | Registry key | `HKCU\Software\Classes\ExplorerNote.Note` | default = `Explorer Note`; `NeverShowExt` = empty string; `FriendlyTypeName` = `Explorer Note` | `--install` | `--uninstall` |
 | Registry key | `HKCU\Software\Classes\ExplorerNote.Note\DefaultIcon` | default = path to `note.ico` | `--install` | `--uninstall` |
 | Registry key | `HKCU\Software\Classes\ExplorerNote.Note\shell\open\command` | default = `"<app path>\ExplorerNote.exe" "%1"` | `--install` | `--uninstall` |
 | Registry value | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | `ExplorerNote` = `"<app path>\ExplorerNote.exe" --background`. Start with Windows, as the owner chose in question 9 | `--install` | `--uninstall` |
-| Registry key | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ExplorerNote` | `DisplayName`, `DisplayVersion`, `UninstallString`, `NoModify`, `NoRepair` so it appears in Settings > Apps | `--install` | `--uninstall` |
+| Registry key | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ExplorerNote` | `DisplayName`, `DisplayVersion`, `DisplayIcon`, `InstallLocation`, `UninstallString` (`"<app path>\ExplorerNote.exe" --uninstall`), `NoModify` = 1, `NoRepair` = 1, so it appears in Settings > Apps | `--install` | `--uninstall` |
 | Registry key | `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.xnote` | `OpenWithProgids`, `OpenWithList`, `UserChoice` | Windows itself, the first time a note is opened | `--uninstall` deletes the key |
 | Registry values | `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache` | entries naming `ExplorerNote.exe` | Windows itself | `--uninstall` removes values that name the app |
 | Registry key | `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs\.xnote` | recent notes | Windows itself | `--uninstall` deletes the key |
@@ -370,7 +372,7 @@ Created on the development machine by the build tools, not by the app. The app's
 
 ### Development registration, Phase 5
 
-`ExplorerNote.exe --register`, run from the debug build in Phase 5, writes the same `.xnote` and `ExplorerNote.Note` keys as the install rows above, with `<app path>` being the debug build's folder in this repository and the icon `note.ico` beside it. It writes no `Run` value and no `Uninstall` key; those come with `--install` in Phase 6. `ExplorerNote.exe --unregister` removes the keys again, with every entry Windows added for the type. The registration stays in place after Phase 5 so the owner can try notes by hand. Running the app also creates `%LOCALAPPDATA%\ExplorerNote\settings.json` from the second row of the table above.
+`ExplorerNote.exe --register`, run from the debug build in Phase 5, writes the same `.xnote` and `ExplorerNote.Note` keys as the install rows above, with `<app path>` being the debug build's folder in this repository and the icon `note.ico` beside it. It writes no `Run` value and no `Uninstall` key; those come with `--install` in Phase 6. `ExplorerNote.exe --unregister` removes the keys again, with every entry Windows added for the type. The registration stays in place after Phase 5 so the owner can try notes by hand. `Run-InstallChecks.ps1` removes it for its run and puts it back at the end. Running the app also creates `%LOCALAPPDATA%\ExplorerNote\settings.json` from the second row of the table above.
 
 After install and after uninstall the app calls the documented association-changed notification, so icons and the Type column refresh without restarting Explorer.
 
@@ -414,6 +416,9 @@ Uninstall never touches a note. Afterward notes are files with a visible `.xnote
 | Hotkey | Lands in the active tab with two windows and several tabs open | | yes |
 | Hotkey | This PC and a read-only folder create nothing and say why | | yes |
 | Install | Registry export before install matches export after uninstall | yes, with a script | |
+| Install | Installs without administrator rights, the installed app opens and saves a note, uninstall leaves the note as plain text | yes, with a script | |
+| Install | After uninstall, the note opens in Notepad | | yes |
+| Install | Settings > Apps lists Explorer Note and its Uninstall button works | the entry, with a script | the button |
 | Preview | Each case in section 5.6 shows in the pane | | yes |
 
 Phase 2 result, 2026-12-26: `dotnet test --solution ExplorerNote.slnx` runs 109 test cases in `tests/ExplorerNote.Core.Tests`, and all 109 passed on each of three runs in a row. They cover every row above under Names, Files and Sorting marked `runs by itself`. For the invalid UTF-8 row, the library reports the problem and the warning text; keeping the note read-only until an edit is the window's job, in Phase 3. The interrupted save is tested twice: a save that fails partway inside the process, and a helper process that the test ends while it is 4096 bytes into the temporary file, after which the old note is byte for byte the same and the next open removes the leftover file.
@@ -439,6 +444,10 @@ Problems found and fixed on the way:
 - The cursor started in the title instead of the text, because focus was set before the window's content had loaded.
 - Closing right after the title changed crashed the program: a step queued by the title change ran after the window was gone. Queued steps now do nothing once the note is closing, and the checks now require exit code 0 on every close.
 
+Phase 6 result, 2026-12-27: `tests/WindowChecks/Run-InstallChecks.ps1` removes the development registration, exports every registry entry of section 6, installs the published app with `--install`, uses it, uninstalls it with `--uninstall`, and exports again. 13 of 13 passed, twice. The export after uninstall matched the export before install, line for line, and the export after install showed exactly the entries section 6 lists, including the four Windows added by itself. The check ran without administrator rights. It does not open the note in Notepad afterward, because Notepad would open it as a tab in any Notepad window the owner has open; that is a hand check. It checks instead that the note is unchanged plain UTF-8 text and that `.xnote` is no longer registered.
+
+The full automated list, run once more together in Phase 6: Core tests 109 of 109; window checks 26 of 26; File Explorer checks 25 of 25; motion checks 20, 19 and 20 of 20 in three runs, the one miss being two frames of 33.4 and 33.5 milliseconds against a limit of one over 33.4; install checks 13 of 13. No crash. Two check script faults turned up and were fixed: the window checks picked another of the app's top-level windows once the app had more than one, and the File Explorer checks looked for the registry entry Windows keeps for the tray icon, which Windows writes some time after the icon appears; they now read Windows' own answer to adding the icon.
+
 Phase 5 result, 2026-12-27: `tests/WindowChecks/Run-ExplorerChecks.ps1` runs the app in the background and checks it with File Explorer, without simulated keys or mouse input. A double-click is the shell's open command for the file, which is what a double-click runs; the hotkey's action is `ExplorerNote.exe --new-note`; whether the app holds the hotkey is read by trying to register the same keys, which Windows refuses while the app holds them; tabs are added through UI Automation and the rename box gets its text and its Enter or Esc through messages posted to it, as in experiment A. The last run passed 25 of 25. Earlier runs failed checks that need a particular window in front, when someone using the computer brought another window forward; the checks now open a new File Explorer window, which comes to the front by itself, where they need one in front. `Run-WindowChecks.ps1` passes 26 of 26 with the app now staying in the background after its note closes, and `Run-MotionChecks.ps1` 20 of 20.
 
 What Phase 5 found and fixed on the way:
@@ -454,7 +463,7 @@ What Phase 4 ran into:
 - Clicks by someone using the computer closed the note mid-check, which the log showed to be a real click in another program. The check now ignores clicks outside while it runs.
 - An in-memory change of the animation setting reaches no window; see section 5.5.
 - Frame timing depends on what else the computer is doing. In 2 of 11 runs the drag with effects averaged 18 and 24 milliseconds a frame; the other runs averaged 16.5.
-- TODO: two misses in 11 runs whose cause is not known. Once, the first drag of a run showed no lift or tilt on the screen, although the note had read the setting as on, had lifted, and had set a tilt. Once, after the setting came back on, the paper read 1.28 times its size, about the width of the whole window, for the last two measurements. Neither happened again in the next four runs, which passed 20 of 20. The captures saved during the first miss showed the note drawn at rest, centered, while it was being moved. Phase 6 runs the motion check again, and the owner's hand check of a real drag covers it too.
+- TODO: two misses in 11 runs whose cause is not known. Once, the first drag of a run showed no lift or tilt on the screen, although the note had read the setting as on, had lifted, and had set a tilt. Once, after the setting came back on, the paper read 1.28 times its size, about the width of the whole window, for the last two measurements. Neither happened again in the eight full runs since, in Phases 4, 5 and 6. The captures saved during the first miss showed the note drawn at rest, centered, while it was being moved. Phase 6 runs the motion check again, and the owner's hand check of a real drag covers it too.
 
 ## 8. Risks
 
@@ -489,7 +498,7 @@ Outcome after Phase 1, by risk number:
 | 3 Sticky note window | The window shows the note in the chosen look, saves on the autosave delay, click outside and Esc, renames from the title, refuses to maximize by every route, and reports failed saves. Done 2026-12-26 for everything a script can check: 26 of 26 window checks pass. The keyboard and mouse routes wait for the owner |
 | 4 Movement | Lift, tilt and settle measured as smooth, all off when Windows animations are off, and dragging never closes. Done 2026-12-26 for everything a script can check: 20 of 20 motion checks pass, with two unexplained misses noted in section 7. How a real drag feels, and that it never closes the note, wait for the owner |
 | 5 Hotkey and Explorer | The file type is registered for development, the hotkey creates a note in the active tab and starts rename mode, the prefix returns, and every row of the places table behaves as written. Done 2026-12-27 for everything a script can check: 25 of 25 File Explorer checks pass. The keys themselves, the desktop, network and OneDrive folders, and other programs' Open and Save dialogs wait for the owner |
-| 6 Install, uninstall, tests | `--install` and `--uninstall` leave matching registry exports, notes survive uninstall, every test in section 7 is run, and `README.md` exists |
+| 6 Install, uninstall, tests | `--install` and `--uninstall` leave matching registry exports, notes survive uninstall, every test in section 7 is run, and `README.md` exists. Done 2026-12-27: install checks 13 of 13 with matching exports, every automated test run, `README.md` written. Opening a note in Notepad after uninstall, and the Settings > Apps button, wait for the owner |
 | 7 PowerToys instructions | `docs/POWERTOYS-SUBMISSION.md` exists, is ignored by git, and every unknown in it is a visible `TODO:` |
 
 ## 10. Tools to Install

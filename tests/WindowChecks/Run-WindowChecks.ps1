@@ -67,7 +67,8 @@ function Start-Note([string]$path) {
     $process = [System.Diagnostics.Process]::Start($start)
     $condition = New-Object $Cond ($Auto::ProcessIdProperty, $process.Id)
     for ($i = 0; $i -lt 100; $i++) {
-        $window = $Auto::RootElement.FindFirst($Tree::Children, $condition)
+        # The app has other top-level windows besides the note, so pick the note's by its window class.
+        $window = @($Auto::RootElement.FindAll($Tree::Children, $condition)) | Where-Object { $_.Current.ClassName -eq 'WinUIDesktopWin32WindowClass' } | Select-Object -First 1
         if ($window) { Start-Sleep -Milliseconds 800; return @{ Process = $process; Window = $window; Hwnd = [IntPtr]$window.Current.NativeWindowHandle } }
         Start-Sleep -Milliseconds 100
     }

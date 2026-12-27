@@ -1,11 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The app: the sticky note window now, the hotkey, tray and registration in later phases. Windows App SDK and
-       WinUIEx versions from PowerToys' Directory.Packages.props. -->
+  <!-- The app: the sticky note window, the background host with its hotkey and tray icon, and install and uninstall.
+       Windows App SDK and WinUIEx versions from PowerToys' Directory.Packages.props. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <AssemblyName>ExplorerNote</AssemblyName>
     <RootNamespace>ExplorerNote.App</RootNamespace>
+    <Version>0.1.0</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <Platforms>x64</Platforms>
     <UseWinUI>true</UseWinUI>

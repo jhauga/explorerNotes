@@ -28,3 +28,9 @@ experiments/**/registry-*.txt
 # Window check scratch notes, and captures that show this machine's screen
 tests/WindowChecks/scratch/
 tests/**/*.png
+
+# The published app that --install copies from
+artifacts/
+
+# Registry exports from the install checks
+tests/**/registry-*.txt

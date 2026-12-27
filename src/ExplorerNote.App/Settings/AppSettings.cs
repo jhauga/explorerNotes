@@ -60,7 +60,7 @@ internal sealed class JsonSettingsStore : ISettingsStore
     public JsonSettingsStore(DispatcherQueue queue)
     {
         _queue = queue;
-        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ExplorerNote");
+        string folder = Folder;
         Directory.CreateDirectory(folder);
         FilePath = Path.Combine(folder, "settings.json");
         if (!File.Exists(FilePath))
@@ -89,11 +89,37 @@ internal sealed class JsonSettingsStore : ISettingsStore
 
     public event EventHandler? Changed;
 
+    private static string Folder { get; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ExplorerNote");
+
     public AppSettings Current { get; private set; } = new();
 
     public string FilePath { get; }
 
     public string Problem { get; private set; } = string.Empty;
+
+    /// <summary>The settings as the file has them now, or the defaults when there is no usable file. Creates nothing.</summary>
+    public static AppSettings ReadOnce()
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(Path.Combine(Folder, "settings.json")), Options) ?? new AppSettings();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return new AppSettings();
+        }
+    }
+
+    /// <summary>Deletes the settings file, then its folder if nothing else is in it.</summary>
+    public static void Delete()
+    {
+        File.Delete(Path.Combine(Folder, "settings.json"));
+        if (Directory.Exists(Folder) && !Directory.EnumerateFileSystemEntries(Folder).Any())
+        {
+            Directory.Delete(Folder);
+        }
+    }
 
     public void Dispose()
     {

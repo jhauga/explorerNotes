@@ -178,13 +178,17 @@ $register = Invoke-App '--register'
 $command = (Get-ItemProperty 'HKCU:\Software\Classes\ExplorerNote.Note\shell\open\command' -ErrorAction SilentlyContinue).'(default)'
 Add-Result 'File type' 'Registered for the debug build, under HKEY_CURRENT_USER' ($register.ExitCode -eq 0 -and $command -eq "`"$exe`" `"%1`"" -and (Get-ItemProperty 'HKCU:\Software\Classes\.xnote').'(default)' -eq 'ExplorerNote.Note') "exit code $($register.ExitCode)"
 
+$logStart = Get-LogLength
 $hostStart = New-Object System.Diagnostics.ProcessStartInfo $exe
 $hostStart.Arguments = '--background'
 $hostStart.UseShellExecute = $false
 $hostProcess = [System.Diagnostics.Process]::Start($hostStart)
 Start-Sleep -Milliseconds 1500
+# Windows' own answer to adding the icon, as the debug build logs it. The entry Windows keeps for the icon in the
+# registry is noted too, but Windows writes it later, so its absence right after start proves nothing.
+$trayAdded = (Get-LogSince $logStart | Where-Object { $_ -match 'tray icon added: True' }).Count -gt 0
 $trayKey = Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath).ExecutablePath -ieq $exe }
-Add-Result 'Background' 'Runs in the background with a tray icon' ((-not $hostProcess.HasExited) -and $null -ne $trayKey) "tray icon entry Windows made: $(if ($trayKey) { 'yes' } else { 'no' })"
+Add-Result 'Background' 'Runs in the background with a tray icon' ((-not $hostProcess.HasExited) -and $trayAdded) "Windows accepted the icon: $trayAdded; its registry entry exists yet: $(if ($trayKey) { 'yes' } else { 'no' })"
 
 $explorerWindows = @()
 try {

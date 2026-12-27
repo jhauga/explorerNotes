@@ -7,6 +7,8 @@ namespace ExplorerNote.App;
 /// Starts the app. With a note's path, opens that note. With no arguments or --background, runs in the background
 /// with its hotkey and tray icon. --new-note acts like the hotkey in the File Explorer window used last. --quit ends
 /// the copy that is running. --register and --unregister add and remove the note file type for the current user.
+/// --install and --uninstall install the app for the current user and remove it; --quiet skips their messages, and
+/// --keep-settings or --remove-settings answers uninstall's question ahead.
 /// Only one copy runs per user: a second one passes its command to the first and ends.
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -43,6 +45,12 @@ public partial class App : Application
                 return;
             }
 #endif
+            if (commandLine.Length > 0 && commandLine[0] is "--install" or "--uninstall")
+            {
+                InstallOrUninstall(commandLine);
+                return;
+            }
+
             string? command = commandLine switch
             {
                 ["--register"] => Register(exe),
@@ -70,6 +78,43 @@ public partial class App : Application
         catch (Exception ex) when (LogCrash(ex))
         {
             // Never reached: LogCrash returns false, so the error still ends the program.
+        }
+    }
+
+    private void InstallOrUninstall(string[] commandLine)
+    {
+        bool quiet = commandLine.Contains("--quiet");
+        var installer = new Installer(new FileTypeRegistrar(), new RunKeyStartup());
+        try
+        {
+            if (commandLine[0] == "--install")
+            {
+                installer.Install();
+                Tell(quiet, AppStrings.Installed(JsonSettingsStore.ReadOnce().Hotkey), NativeMethods.MbIconInformation);
+            }
+            else
+            {
+                bool keep = commandLine.Contains("--keep-settings")
+                    || (!commandLine.Contains("--remove-settings")
+                        && NativeMethods.MessageBoxW(0, AppStrings.KeepSettingsQuestion, AppStrings.AppName, NativeMethods.MbYesNo | NativeMethods.MbIconQuestion) == NativeMethods.IdYes);
+                installer.Uninstall(keep);
+                Tell(quiet, AppStrings.Uninstalled(Installer.InstallFolder), NativeMethods.MbIconInformation);
+            }
+
+            Stop();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            Tell(quiet, AppStrings.InstallFailed(ex.Message), NativeMethods.MbIconWarning);
+            Environment.Exit(1);
+        }
+    }
+
+    private static void Tell(bool quiet, string message, uint icon)
+    {
+        if (!quiet)
+        {
+            _ = NativeMethods.MessageBoxW(0, message, AppStrings.AppName, icon);
         }
     }
 

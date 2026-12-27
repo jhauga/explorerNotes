@@ -104,6 +104,24 @@ Sticky notes in File Explorer. In a folder, press {1} to add a note, then type i
     <value>Another program changed this note while you were editing it. Your text is saved here, and theirs is in "{0}".</value>
     <comment>{0} is the title of the copy.</comment>
   </data>
+  <data name="Installed" xml:space="preserve">
+    <value>Explorer Note is installed and running. In a File Explorer folder, press {0} to add a note.</value>
+    <comment>{0} is the key combination from the settings, such as Ctrl+Shift+Alt+N.</comment>
+  </data>
+  <data name="KeepSettingsQuestion" xml:space="preserve">
+    <value>Keep your Explorer Note settings, in case you install it again?</value>
+  </data>
+  <data name="Uninstalled" xml:space="preserve">
+    <value>Explorer Note is removed. Your notes are where you left them, and Notepad opens them.
+
+To remove the program's own files too, delete this folder:
+{0}</value>
+    <comment>{0} is the folder the program was installed in.</comment>
+  </data>
+  <data name="InstallFailed" xml:space="preserve">
+    <value>That did not finish. {0}</value>
+    <comment>{0} is the system's own message.</comment>
+  </data>
   <data name="NoteConflictNotKept" xml:space="preserve">
     <value>Another program changed this note while you were editing it. Your text is saved here; their version could not be kept.</value>
   </data>

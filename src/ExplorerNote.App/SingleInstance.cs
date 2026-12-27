@@ -36,6 +36,21 @@ internal sealed class SingleInstance : IDisposable
         return null;
     }
 
+    /// <summary>Asks the running copy, if there is one, to quit, and waits up to eight seconds for it to end.</summary>
+    public static void QuitRunning()
+    {
+        if (!IsRunning())
+        {
+            return;
+        }
+
+        Send("quit");
+        for (int i = 0; i < 80 && IsRunning(); i++)
+        {
+            Thread.Sleep(100);
+        }
+    }
+
     /// <summary>Starts listening; each command is passed to <paramref name="handle"/> on the UI thread.</summary>
     public void Listen(DispatcherQueue queue, Action<string> handle) => _ = Task.Run(() => ListenAsync(queue, handle));
 
@@ -45,6 +60,17 @@ internal sealed class SingleInstance : IDisposable
         _mutex.ReleaseMutex();
         _mutex.Dispose();
         _stop.Dispose();
+    }
+
+    private static bool IsRunning()
+    {
+        if (!Mutex.TryOpenExisting(@"Local\" + Name, out Mutex? running))
+        {
+            return false;
+        }
+
+        running.Dispose();
+        return true;
     }
 
     private static void Send(string command)

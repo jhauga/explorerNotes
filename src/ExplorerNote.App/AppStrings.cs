@@ -36,6 +36,14 @@ internal static class AppStrings
 
     public static string NoteConflictNotKept => Loader.GetString(nameof(NoteConflictNotKept));
 
+    public static string KeepSettingsQuestion => Loader.GetString(nameof(KeepSettingsQuestion));
+
+    public static string Installed(string hotkey) => Format(nameof(Installed), hotkey);
+
+    public static string Uninstalled(string folder) => Format(nameof(Uninstalled), folder);
+
+    public static string InstallFailed(string detail) => Format(nameof(InstallFailed), detail);
+
     public static string CannotSave(string reason) => Format(nameof(CannotSave), reason);
 
     public static string CannotRename(string reason) => Format(nameof(CannotRename), reason);

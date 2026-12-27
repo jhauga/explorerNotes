@@ -40,6 +40,10 @@ internal static unsafe partial class NativeMethods
     public const int SmCxSmIcon = 49;
     public const int SmCySmIcon = 50;
     public const uint MbIconInformation = 0x40;
+    public const uint MbIconWarning = 0x30;
+    public const uint MbIconQuestion = 0x20;
+    public const uint MbYesNo = 0x04;
+    public const int IdYes = 6;
 
     public const int ShcneAssocChanged = 0x08000000;
 
