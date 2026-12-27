@@ -7,6 +7,7 @@ internal static unsafe partial class NativeMethods
 {
     public const uint WmNull = 0x0000;
     public const uint WmHotkey = 0x0312;
+    public const uint WmTimer = 0x0113;
     public const uint WmApp = 0x8000;
     public const uint WmContextMenu = 0x007B;
     public const uint WmLButtonUp = 0x0202;
@@ -117,6 +118,13 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport("user32.dll")]
     public static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    public static partial nuint SetTimer(nint hwnd, nuint id, uint milliseconds, nint timerProc);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool KillTimer(nint hwnd, nuint id);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

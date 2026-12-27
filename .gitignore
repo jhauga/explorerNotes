@@ -34,3 +34,6 @@ artifacts/
 
 # Registry exports from the install checks
 tests/**/registry-*.txt
+
+# Sandbox check runs: each holds the Sandbox configuration with this machine's paths
+tests/SandboxChecks/results/

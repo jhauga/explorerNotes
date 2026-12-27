@@ -26,6 +26,8 @@ internal static class AppStrings
 
     public static string NoticeRenameNotStarted => Loader.GetString(nameof(NoticeRenameNotStarted));
 
+    public static string NoticeExplorerNotAnswering => Loader.GetString(nameof(NoticeExplorerNotAnswering));
+
     public static string SettingPrefixInvalid => Loader.GetString(nameof(SettingPrefixInvalid));
 
     public static string SettingHotkeyInvalid => Loader.GetString(nameof(SettingHotkeyInvalid));

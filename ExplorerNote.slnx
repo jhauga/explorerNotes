@@ -4,6 +4,7 @@
     <Project Path="src/ExplorerNote.Core/ExplorerNote.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/ExplorerNote.App.Tests/ExplorerNote.App.Tests.csproj" />
     <Project Path="tests/ExplorerNote.Core.FakeWriter/ExplorerNote.Core.FakeWriter.csproj" />
     <Project Path="tests/ExplorerNote.Core.Tests/ExplorerNote.Core.Tests.csproj" />
   </Folder>

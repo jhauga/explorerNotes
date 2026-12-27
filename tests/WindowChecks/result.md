@@ -1,6 +1,6 @@
 # Window checks
 
-Run on 2026-12-27 00:31 by Run-WindowChecks.ps1: 26 of 26 passed. No keystrokes or mouse input were simulated.
+Run on 2026-12-27 14:12 by Run-WindowChecks.ps1: 27 of 27 passed. No keystrokes or mouse input were simulated.
 
 | Area | Check | Result | Detail |
 | --- | --- | --- | --- |
@@ -8,14 +8,15 @@ Run on 2026-12-27 00:31 by Run-WindowChecks.ps1: 26 of 26 passed. No keystrokes 
 | Open | Body field shows the file text | passed | 'Milk\rEggs' |
 | Open | Screen reader names come from the resource file | passed | 'Note title', 'Note text' |
 | Open | The cursor is in the body when the note opens | passed | focused: 'NoteBody' |
-| Open | Window is the 280 pixel paper plus a 40 pixel margin each side | passed | 762,688 450x450 at 120 dpi, expected 450x450 |
+| Open | Window is the 280 pixel paper plus a 40 pixel margin each side | passed | 322,460 450x450 at 120 dpi, expected 450x450 |
 | Open | No caption, sizing border or maximize box | passed | style 0x14000000 |
 | Open | Shown in the taskbar and Alt+Tab, not a tool window | passed | extended style 0x00000000 |
+| Open | The window has its icon, big and small | passed | big: True, small: True |
 | Open | Paper color for the light app mode | passed | #FFF5B8, expected #FFF5B8 |
-| Maximize | System maximize command, as the window menu's Maximize sends | passed | 762,688 450x450 |
-| Maximize | Double-click on a title bar | passed | 762,688 450x450 |
+| Maximize | System maximize command, as the window menu's Maximize sends | passed | 322,460 450x450 |
+| Maximize | Double-click on a title bar | passed | 322,460 450x450 |
 | Maximize | No title bar anywhere to double-click or drag: hit test never answers caption (2) | passed | code 1: 225 |
-| Maximize | Direct maximize by another program (ShowWindow) | passed | 762,688 450x450 |
+| Maximize | Direct maximize by another program (ShowWindow) | passed | 322,460 450x450 |
 | Maximize | Resize to the left half of the screen, the size Win+Left snapping would give | passed | 0,0 450x450 |
 | Maximize | Moved against the top-left screen edge | passed | -40,-40 450x450 |
 | Autosave | Text set, left 1.6 seconds, process ended: text is on disk with CRLF | passed | 'Milk\r\nEggs\r\nBread' |

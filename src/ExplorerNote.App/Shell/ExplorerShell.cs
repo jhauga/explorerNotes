@@ -69,13 +69,14 @@ internal static class ExplorerShell
                     return Describe(view, isDesktop: false);
                 }
             }
-            catch (COMException)
+            catch (COMException ex)
             {
                 // A view that is closing as it is asked. Skip it.
+                AppLog.Write(LogLevel.Detail, $"view {i} skipped: 0x{ex.HResult:X}");
             }
         }
 
-        DebugLog.Write($"no view for window 0x{window:X}: first tab in Z order 0x{activeTab:X}, tabs of its views {string.Join(", ", seen)}");
+        AppLog.Write(LogLevel.Info, $"no view for window 0x{window:X}: first tab in Z order 0x{activeTab:X}, tabs of its views {string.Join(", ", seen)}");
         return null;
     }
 

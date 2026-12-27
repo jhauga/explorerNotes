@@ -4,9 +4,13 @@
 # Run with: powershell -NoProfile -ExecutionPolicy Bypass -File Run-InstallChecks.ps1
 # Needs the debug build and the published app: dotnet build ExplorerNote.slnx, then
 #   dotnet publish src\ExplorerNote.App\ExplorerNote.App.csproj -c Release -r win-x64 --self-contained true -o artifacts\ExplorerNote
-# Removes the development registration for the run and puts it back at the end. Installs to
+# Removes the development registration for the run and puts it back at the end, if there was one. Installs to
 # %LOCALAPPDATA%\Programs\ExplorerNote, uninstalls, then deletes that folder, which uninstall leaves for the user.
+# An app already installed there is uninstalled first, keeping its settings, and is not put back: the check stops
+# unless -ReplaceInstalled says that is wanted, and afterward the app has to be installed again.
 # Writes install-result.md and the three registry exports, kept out of git, beside this script.
+
+param([switch]$ReplaceInstalled)
 
 $ErrorActionPreference = 'Stop'
 $env:EXPLORERNOTE_CHECKS = '1'
@@ -72,11 +76,16 @@ function Export-Registry {
     if ($icons.Count -eq 0) { $lines.Add('HKCU:\Control Panel\NotifyIconSettings entries naming ExplorerNote : none') }
     foreach ($icon in $icons) { $lines.Add("HKCU:\Control Panel\NotifyIconSettings\$($icon.PSChildName) ExecutablePath = $((Get-ItemProperty $icon.PSPath).ExecutablePath)") }
     $lines.Add("settings.json : $(if (Test-Path $settingsFile) { (Get-FileHash $settingsFile).Hash } else { 'absent' })")
+    foreach ($log in 'explorer-note.log', 'explorer-note.old.log') { $lines.Add("$log : $(if (Test-Path (Join-Path (Split-Path $settingsFile) $log)) { 'present' } else { 'absent' })") }
     $lines.Add("install folder : $(if (Test-Path $installFolder) { 'present' } else { 'absent' })")
     @($lines | ForEach-Object { $_.Replace($env:LOCALAPPDATA, '%LOCALAPPDATA%') })
 }
 
 # Start from nothing running, no development registration, and no earlier install.
+if ((Test-Path $installedExe) -and -not $ReplaceInstalled) {
+    throw "Explorer Note is installed in $installFolder. This check would uninstall it and leave it uninstalled. Run it with -ReplaceInstalled to allow that, and install again afterward."
+}
+$devRegistered = (Get-ItemProperty 'HKCU:\Software\Classes\ExplorerNote.Note\shell\open\command' -ErrorAction SilentlyContinue).'(default)' -eq "`"$debugExe`" `"%1`""
 [void](Invoke-Exe $debugExe '--quit')
 [void](Invoke-Exe $debugExe '--unregister')
 if (Test-Path $installedExe) {
@@ -152,14 +161,14 @@ $difference = @(Compare-Object $before $after)
 Add-Result 'Exports' 'The export after uninstall matches the export before install' ($difference.Count -eq 0) ($(if ($difference.Count) { ($difference | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }) -join ' ; ' } else { "$($before.Count) lines, the same" }))
 $added = @(Compare-Object $before $during | Where-Object SideIndicator -eq '=>' | ForEach-Object { $_.InputObject })
 
-# Put back the development registration the owner's hand checks use.
-[void](Invoke-Exe $debugExe '--register')
+# Put back the development registration the owner's hand checks use, if there was one.
+if ($devRegistered) { [void](Invoke-Exe $debugExe '--register') }
 Remove-Item $scratch -Recurse -Force
 $passed = @($results | Where-Object Result -eq 'passed').Count
 $lines = @(
     '# Install checks',
     '',
-    "Run on $(Get-Date -Format 'yyyy-MM-dd HH:mm') by Run-InstallChecks.ps1: $passed of $($results.Count) passed. The development registration was removed for the run and put back afterward.",
+    "Run on $(Get-Date -Format 'yyyy-MM-dd HH:mm') by Run-InstallChecks.ps1: $passed of $($results.Count) passed. $(if ($devRegistered) { 'The development registration was removed for the run and put back afterward.' } else { 'There was no development registration to put back.' })",
     '',
     '| Area | Check | Result | Detail |',
     '| --- | --- | --- | --- |'

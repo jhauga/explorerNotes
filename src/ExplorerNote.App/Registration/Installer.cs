@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using Microsoft.Win32;
 
 namespace ExplorerNote.App;
@@ -45,7 +44,7 @@ internal sealed class Installer(IFileTypeRegistrar fileType, IStartupRegistrar s
         using (RegistryKey entry = Registry.CurrentUser.CreateSubKey(UninstallKey))
         {
             entry.SetValue("DisplayName", AppStrings.AppName);
-            entry.SetValue("DisplayVersion", Version);
+            entry.SetValue("DisplayVersion", AppLog.Version);
             entry.SetValue("DisplayIcon", Path.Combine(target, "note.ico"));
             entry.SetValue("InstallLocation", target);
             entry.SetValue("UninstallString", $"\"{exe}\" --uninstall");
@@ -53,17 +52,19 @@ internal sealed class Installer(IFileTypeRegistrar fileType, IStartupRegistrar s
             entry.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         }
 
-        using Process? started = Process.Start(new ProcessStartInfo(exe, "--background") { UseShellExecute = false });
+        // In its own folder, not the one the install was run from, which the owner may then delete.
+        using Process? started = Process.Start(new ProcessStartInfo(exe, "--background") { UseShellExecute = false, WorkingDirectory = target });
     }
 
     /// <summary>
-    /// Ends the running app and removes every registry entry of PLAN.md section 6, including those Windows added for
-    /// the file type. The settings are kept or removed as <paramref name="keepSettings"/> says. The program's own
-    /// folder stays, since this program runs from it; the caller says so to the user.
+    /// Ends the running app, deletes its log, and removes every registry entry of PLAN.md section 6, including those
+    /// Windows added for the file type. The settings are kept or removed as <paramref name="keepSettings"/> says. The
+    /// program's own folder stays, since this program runs from it; the caller says so to the user.
     /// </summary>
     public void Uninstall(bool keepSettings)
     {
         SingleInstance.QuitRunning();
+        AppLog.Delete();
         string installed = Path.Combine(InstallFolder, ExeName);
         fileType.Unregister(installed);
         string running = Environment.ProcessPath ?? installed;
@@ -80,15 +81,12 @@ internal sealed class Installer(IFileTypeRegistrar fileType, IStartupRegistrar s
         }
     }
 
-    private static string Version =>
-        Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
-
     private static void CopyFolder(string source, string target)
     {
         foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
             string name = Path.GetFileName(file);
-            if (name is "debug.log" or "crash.log")
+            if (name is AppLog.FileName or AppLog.OldFileName)
             {
                 continue;
             }

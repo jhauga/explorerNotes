@@ -5,11 +5,12 @@
 # - a double-click is the shell's open command for the file, which is what a double-click runs;
 # - the hotkey's action is run with ExplorerNote.exe --new-note, which does what the hotkey does;
 # - whether the app holds the hotkey is read by trying to register the same keys here: Windows refuses while the app
-#   holds them;
+#   holds them. The app reads the window in front every 200 milliseconds, so the check allows it a second;
 # - tabs are added through UI Automation and sent to folders with Navigate2, as in experiment A;
 # - the rename box gets its text and its Enter or Esc through messages posted to that one box, as in experiment A.
 # Run with: powershell -NoProfile -ExecutionPolicy Bypass -File Run-ExplorerChecks.ps1
-# Build ExplorerNote.slnx first. Registers the note file type for the debug build, which stays registered afterward.
+# Build ExplorerNote.slnx first. Registers the note file type for the debug build, which stays registered afterward,
+# unless an installed copy had it: then it goes back to that copy, which is asked to quit first and started again.
 # Opens and closes two File Explorer windows and a few notes over about a minute. Writes explorer-result.md beside
 # this script. Scratch folders go in scratch\, removed at the end.
 
@@ -20,7 +21,7 @@ $env:EXPLORERNOTE_CHECKS = '1'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $exe = Join-Path $repo 'src\ExplorerNote.App\bin\Debug\net11.0-windows10.0.26100.0\win-x64\ExplorerNote.exe'
 if (-not (Test-Path $exe)) { throw "Build ExplorerNote.slnx first: $exe is missing" }
-$debugLog = Join-Path (Split-Path $exe) 'debug.log'
+$debugLog = Join-Path (Split-Path $exe) 'explorer-note.log'
 $scratch = Join-Path $PSScriptRoot 'scratch\explorer'
 $settingsFile = Join-Path $env:LOCALAPPDATA 'ExplorerNote\settings.json'
 $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -106,6 +107,11 @@ function Get-NoteWindows($process) {
     $condition = New-Object $Cond ($Auto::ProcessIdProperty, $process.Id)
     @($Auto::RootElement.FindAll($Tree::Children, $condition) | Where-Object { $_.Current.ClassName -eq 'WinUIDesktopWin32WindowClass' })
 }
+# Dialogs File Explorer owns, such as its Rename message: top-level windows of class #32770 of explorer.exe.
+function Get-ExplorerDialogs {
+    $explorers = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object Id)
+    @($Auto::RootElement.FindAll($Tree::Children, (New-Object $Cond ($Auto::ClassNameProperty, '#32770'))) | Where-Object { $explorers -contains $_.Current.ProcessId })
+}
 function Find-Part($window, [string]$id) { $window.FindFirst($Tree::Descendants, (New-Object $Cond ($Auto::AutomationIdProperty, $id))) }
 function Get-Text($element) { $element.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
 function Set-Text($element, [string]$text) { $element.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($text) }
@@ -161,6 +167,18 @@ function Test-HotkeyFree([char]$key = 'N') {
 }
 function New-NoteFiles { @(Get-ChildItem $scratch -Recurse -Filter '*New Note*.xnote' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($scratch.Length + 1) }) }
 
+# An installed copy is asked to quit for the check, and afterward gets back the file type, if it had it, and its
+# place in the background, also after an error.
+. (Join-Path $PSScriptRoot 'InstalledCopy.ps1')
+$installedCopy = Save-InstalledCopy
+if (-not $installedCopy.Quit) { throw 'The installed copy did not quit, so nothing was checked. Close its open note and run this again.' }
+$settingsBytes = if (Test-Path $settingsFile) { [System.IO.File]::ReadAllBytes($settingsFile) } else { $null }
+trap {
+    if ($null -ne $script:settingsBytes) { [System.IO.File]::WriteAllBytes($script:settingsFile, $script:settingsBytes) }
+    Restore-InstalledCopy $script:installedCopy
+    break
+}
+
 # Start from nothing running, the type registered, and a scratch area.
 [void](Invoke-App '--quit')
 if (Test-Path $scratch) { Remove-Item $scratch -Recurse -Force }
@@ -171,7 +189,6 @@ Write-Note (Join-Path $folders.notes 'inside.txt') 'zip me'
 Compress-Archive -Path (Join-Path $folders.notes 'inside.txt') -DestinationPath $zip
 Remove-Item (Join-Path $folders.notes 'inside.txt')
 $zipHash = (Get-FileHash $zip).Hash
-$originalSettings = if (Test-Path $settingsFile) { Read-Note $settingsFile } else { $null }
 $notificationKeys = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings' -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName })
 
 $register = Invoke-App '--register'
@@ -249,7 +266,7 @@ try {
 
     Focus-Window $w2.Hwnd
     $active = $N::FirstTab($w2.Hwnd)
-    Add-Result 'Hotkey' 'Held while File Explorer is the active window' ($N::GetForegroundWindow() -eq $w2.Hwnd -and -not (Test-HotkeyFree)) "foreground is the second window: $($N::GetForegroundWindow() -eq $w2.Hwnd), its active tab is the second tab: $($active -eq $w2b.Tab)"
+    Add-Result 'Hotkey' 'Held while File Explorer is the active window' ($N::GetForegroundWindow() -eq $w2.Hwnd -and (Wait-Until { -not (Test-HotkeyFree) } 1000)) "foreground is the second window: $($N::GetForegroundWindow() -eq $w2.Hwnd), its active tab is the second tab: $($active -eq $w2b.Tab)"
 
     $mark = Get-LogLength
     [void](Invoke-App '--new-note')
@@ -266,9 +283,22 @@ try {
         [void]$N::PostMessageW($box, 0x0101, [IntPtr]0x0D, [IntPtr]::Zero)
     }
     $prefixed = Join-Path $folders.b2 '#Groceries.xnote'
-    $returned = Wait-Until { (Test-Path $prefixed) -and -not (Test-Path (Join-Path $folders.b2 'Groceries.xnote')) } 4000
-    Remove-Item $prefixed
-    Add-Result 'New note' 'Typing a title replaces the prefix, and the prefix comes back' $returned ((Get-ChildItem $folders.b2 -Name) -join ' | ')
+    # File Explorer's own message, "The file or folder does not exist.", or any other dialog of File Explorer's, must
+    # not appear from the title until three seconds after the prefix is back (PLAN.md section 5.7).
+    $dialogs = @()
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    $backAt = $null
+    while ($watch.ElapsedMilliseconds -lt 8000 -and ($null -eq $backAt -or $watch.ElapsedMilliseconds - $backAt -lt 3000)) {
+        foreach ($d in Get-ExplorerDialogs) {
+            $dialogs += $d.Current.Name
+            try { $d.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch { }
+        }
+        if ($null -eq $backAt -and (Test-Path $prefixed) -and -not (Test-Path (Join-Path $folders.b2 'Groceries.xnote'))) { $backAt = $watch.ElapsedMilliseconds }
+        Start-Sleep -Milliseconds 50
+    }
+    $returned = $null -ne $backAt
+    Remove-Item $prefixed -ErrorAction SilentlyContinue
+    Add-Result 'New note' 'Typing a title replaces the prefix, and the prefix comes back with no dialog' ($returned -and $dialogs.Count -eq 0) "$((Get-ChildItem $folders.b2 -Name) -join ' | '); dialogs: $(if ($dialogs.Count) { $dialogs -join ', ' } else { 'none' })"
 
     Focus-Window $w1.Hwnd
     $mark = Get-LogLength
@@ -353,7 +383,7 @@ try {
     Add-Result 'Settings' 'The hotkey from the settings file is the one held in File Explorer, and the old one is let go' ($front -and $held -and (Test-HotkeyFree 'N')) "File Explorer in front: $front; Ctrl+Shift+Alt+J held: $held; Ctrl+Shift+Alt+N free: $(Test-HotkeyFree 'N')"
 }
 finally {
-    if ($null -ne $originalSettings) { Write-Note $settingsFile $originalSettings }
+    if ($null -ne $settingsBytes) { [System.IO.File]::WriteAllBytes($settingsFile, $settingsBytes) }
     # Each tab is its own window object, so every tab of the windows opened here is closed.
     $opened = @($explorerWindows | ForEach-Object { $_.Hwnd })
     foreach ($pass in 1..3) { foreach ($v in @(Get-Views | Where-Object { $opened -contains $_.Hwnd })) { try { $v.Window.Quit() } catch { } }; Start-Sleep -Milliseconds 500 }
@@ -370,7 +400,7 @@ $passed = @($results | Where-Object Result -eq 'passed').Count
 $lines = @(
     '# File Explorer checks',
     '',
-    "Run on $(Get-Date -Format 'yyyy-MM-dd HH:mm') by Run-ExplorerChecks.ps1: $passed of $($results.Count) passed. No keystrokes or mouse input were simulated. The note file type stays registered for the debug build.",
+    "Run on $(Get-Date -Format 'yyyy-MM-dd HH:mm') by Run-ExplorerChecks.ps1: $passed of $($results.Count) passed. No keystrokes or mouse input were simulated. $(if ($installedCopy.TypeWasInstalled) { 'The note file type went back to the installed copy afterward.' } else { 'The note file type stays registered for the debug build.' })",
     '',
     '| Area | Check | Result | Detail |',
     '| --- | --- | --- | --- |'
@@ -379,4 +409,5 @@ $lines = @(
     "Notification settings keys Windows added during the run: $(if ($newNotificationKeys.Count) { $newNotificationKeys -join ', ' } else { 'none' })."
 )
 [System.IO.File]::WriteAllLines((Join-Path $PSScriptRoot 'explorer-result.md'), $lines, $utf8)
+Restore-InstalledCopy $installedCopy
 "$passed of $($results.Count) passed"

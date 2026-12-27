@@ -79,6 +79,9 @@ Sticky notes in File Explorer. In a folder, press {1} to add a note, then type i
   <data name="NoticeRenameNotStarted" xml:space="preserve">
     <value>The note is in the folder. Select it and press F2 to give it a title.</value>
   </data>
+  <data name="NoticeExplorerNotAnswering" xml:space="preserve">
+    <value>File Explorer did not answer, so no note was added. Try again in a moment.</value>
+  </data>
   <data name="NoticeHotkeyTaken" xml:space="preserve">
     <value>Another program uses {0}. Choose another key combination in the settings file.</value>
     <comment>{0} is the key combination, such as Ctrl+Shift+Alt+N.</comment>

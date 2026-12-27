@@ -65,8 +65,8 @@ internal sealed unsafe class HostWindow : IDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // An error must not cross back into Windows from here. It is logged in debug builds.
-            DebugLog.Write("host window message failed: " + ex);
+            // An error must not cross back into Windows from here.
+            Guard.Report("a message of the hidden window", ex);
         }
 
         return NativeMethods.DefWindowProcW(hwnd, message, wParam, lParam);

@@ -1,6 +1,8 @@
-# Draws note.ico, the icon of the note file type and of the tray icon: a pale yellow sticky note with a folded corner
-# and two lines of writing, in the paper and ink colors of the note window. Each size is drawn on its own so the small
-# ones stay sharp, and stored as a PNG inside the icon file, which Windows reads from Windows Vista on.
+# Draws note.ico, the icon of the note file type, the tray icon, the program and its note windows: a pale yellow sticky
+# note with a folded corner and two lines of writing, in the paper and ink colors of the note window. Each size is drawn
+# on its own so the small ones stay sharp, and stored as a PNG inside the icon file, which Windows reads from Windows
+# Vista on. The sizes cover Microsoft's table for Windows 11: 16, 20 and 24 for title bars and the notification area,
+# and 24, 30 and 36 for the taskbar, at 100, 125 and 150 percent scaling.
 # Run with: powershell -NoProfile -ExecutionPolicy Bypass -File Make-Icon.ps1
 
 $ErrorActionPreference = 'Stop'
@@ -10,7 +12,7 @@ $paper = [System.Drawing.Color]::FromArgb(255, 0xFF, 0xF5, 0xB8)
 $edge = [System.Drawing.Color]::FromArgb(255, 0xC9, 0xA9, 0x3A)
 $fold = [System.Drawing.Color]::FromArgb(255, 0xF2, 0xDC, 0x7E)
 $ink = [System.Drawing.Color]::FromArgb(200, 0x1F, 0x23, 0x28)
-$sizes = 16, 20, 24, 32, 40, 48, 64, 256
+$sizes = 16, 20, 24, 30, 32, 36, 40, 48, 64, 256
 
 function New-Frame([int]$size) {
     $bitmap = New-Object System.Drawing.Bitmap $size, $size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)

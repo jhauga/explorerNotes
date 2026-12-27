@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ExplorerNote.Core;
 using Microsoft.UI.Xaml;
 
@@ -22,9 +23,17 @@ public partial class App : Application
 
     public App()
     {
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Guard.Unhandled("background work", e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+            AppLog.Write(LogLevel.Error, "error in background work that nothing waited for: " + e.Exception);
         InitializeComponent();
         DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
-        UnhandledException += (_, e) => LogCrash(e.Exception);
+        UnhandledException += (_, e) =>
+        {
+            // An error in a note window's own event handlers: logged, and marked handled, so the app carries on.
+            Guard.Report("the window thread", e.Exception);
+            e.Handled = true;
+        };
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -58,6 +67,9 @@ public partial class App : Application
                 [] or ["--background"] => string.Empty,
                 ["--new-note"] => "new-note",
                 ["--quit"] => "quit",
+#if DEBUG
+                ["--fault", string place] => "fault\t" + place,
+#endif
                 [string path] when !path.StartsWith("--", StringComparison.Ordinal) => "open\t" + Path.GetFullPath(path),
                 _ => null,
             };
@@ -66,18 +78,28 @@ public partial class App : Application
             if (_instance is null || command == "quit")
             {
                 // Handed to the copy already running, nothing to start, or nothing running to quit.
+                if (command is not null && _instance is null)
+                {
+                    LogHandedOn(command);
+                }
+
                 Stop();
                 return;
             }
 
+            // A program starts in the folder of whatever started it, such as the folder of a double-clicked note, and
+            // Windows lets no one delete or rename a folder a running program works in. This copy runs until sign-out,
+            // so it works in its own folder; the command's path is already a full one (PLAN.md section 5.8).
+            Environment.CurrentDirectory = AppContext.BaseDirectory;
+            AppLog.Write(LogLevel.Info, $"start: Explorer Note {AppLog.Version}, commit {AppLog.Commit}, {exe}, arguments '{string.Join(' ', commandLine)}'");
             var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
             _host = new NoteHost(queue, new JsonSettingsStore(queue), Stop);
             _instance.Listen(queue, _host.Handle);
-            _host.Handle(command!);
+            _ = _host.Handle(command!);
         }
-        catch (Exception ex) when (LogCrash(ex))
+        catch (Exception ex) when (Guard.Unhandled("start", ex))
         {
-            // Never reached: LogCrash returns false, so the error still ends the program.
+            // Never reached: Unhandled returns false, so the error still ends the program.
         }
     }
 
@@ -130,22 +152,31 @@ public partial class App : Application
         return null;
     }
 
+    // A copy that only passed its command on, such as the one a double-click starts, notes how long that took.
+    private static void LogHandedOn(string command)
+    {
+        AppLog.Detail = JsonSettingsStore.ReadOnce().DetailedLog;
+        if (AppLog.Detail)
+        {
+            using var self = Process.GetCurrentProcess();
+            AppLog.Write(LogLevel.Detail, $"passed '{command}' to the running copy, {(DateTime.Now - self.StartTime).TotalMilliseconds:F0} ms after this copy started; {SingleInstance.HandedOn}");
+        }
+    }
+
     private void Stop()
     {
+        if (_host is not null)
+        {
+            AppLog.Write(LogLevel.Info, $"stop: Explorer Note {AppLog.Version}");
+        }
+
         _host?.Dispose();
         _host = null;
+
+        // Written out before the one-copy lock is released, since an uninstall waiting for that lock deletes the log.
+        AppLog.Close();
         _instance?.Dispose();
         _instance = null;
         Exit();
-    }
-
-    // In debug builds, writes the full error to crash.log beside the program, in the build output folder.
-    private static bool LogCrash(Exception ex)
-    {
-#if DEBUG
-        File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "crash.log"), $"{DateTime.Now:O}{Environment.NewLine}{ex}{Environment.NewLine}");
-#endif
-        _ = ex;
-        return false;
     }
 }

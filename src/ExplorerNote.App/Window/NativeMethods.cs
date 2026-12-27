@@ -11,6 +11,14 @@ internal static unsafe partial class NativeMethods
     public const uint WmDpiChanged = 0x02E0;
     public const int ScMaximize = 0xF030;
     public const uint SwpNoSize = 0x0001;
+    public const uint SwpNoMove = 0x0002;
+    public const uint SwpNoActivate = 0x0010;
+    public const nint HwndTopmost = -1;
+    public const nint HwndNoTopmost = -2;
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
 
     public const uint DwmwaWindowCornerPreference = 33;
     public const uint DwmwaBorderColor = 34;

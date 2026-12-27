@@ -6,7 +6,6 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>ExplorerNote</AssemblyName>
     <RootNamespace>ExplorerNote.App</RootNamespace>
-    <Version>0.1.0</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <Platforms>x64</Platforms>
     <UseWinUI>true</UseWinUI>
@@ -14,6 +13,8 @@
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The program's own icon, shown for its note windows on the taskbar and in Alt+Tab. -->
+    <ApplicationIcon>..\..\assets\note.ico</ApplicationIcon>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
@@ -30,5 +31,13 @@
   <ItemGroup>
     <Content Include="..\..\assets\note.ico" Link="note.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- The commit the build was made from, for the log's start line. The SDK knows it only once source control has been
+       read, which GetAssemblyAttributes waits for before this runs. -->
+  <Target Name="AddCommitMetadata" BeforeTargets="GetAssemblyAttributes">
+    <ItemGroup>
+      <AssemblyMetadata Include="Commit" Value="$(SourceRevisionId)" Condition="'$(SourceRevisionId)' != ''" />
+    </ItemGroup>
+  </Target>
 
 </Project>

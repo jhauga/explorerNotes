@@ -4,6 +4,7 @@
 # of the result for a person to try.
 # Run with: powershell -NoProfile -ExecutionPolicy Bypass -File Run-WindowChecks.ps1
 # Builds nothing: build ExplorerNote.slnx first. Notes appear and close on the screen for about half a minute.
+# An installed copy of the app that is running is asked to quit for the check and started again afterward.
 # Writes result.md and note-window.png beside this script. Scratch notes go in scratch\, removed at the end.
 
 $ErrorActionPreference = 'Stop'
@@ -16,6 +17,11 @@ if (-not (Test-Path $exe)) { throw "Build ExplorerNote.slnx first: $exe is missi
 $scratch = Join-Path $PSScriptRoot 'scratch'
 if (Test-Path $scratch) { Remove-Item $scratch -Recurse -Force }
 New-Item -ItemType Directory $scratch | Out-Null
+# An installed copy is asked to quit for the check and put back as it was afterward, also after an error.
+. (Join-Path $PSScriptRoot 'InstalledCopy.ps1')
+$installedCopy = Save-InstalledCopy
+if (-not $installedCopy.Quit) { throw 'The installed copy did not quit, so nothing was checked. Close its open note and run this again.' }
+trap { Restore-InstalledCopy $script:installedCopy; break }
 # The app keeps running in the background after its note closes. Start from none running.
 Start-Process $exe -ArgumentList '--quit' -NoNewWindow -Wait
 
@@ -137,6 +143,10 @@ try {
     $exStyle = [NoteCheckNative]::GetWindowLong($note.Hwnd, -20)
     Add-Result 'Open' 'No caption, sizing border or maximize box' ((($style -band 0x00C00000) -eq 0) -and (($style -band 0x00040000) -eq 0) -and (($style -band 0x00010000) -eq 0)) ('style 0x{0:X8}' -f $style)
     Add-Result 'Open' 'Shown in the taskbar and Alt+Tab, not a tool window' (($exStyle -band 0x80) -eq 0) ('extended style 0x{0:X8}' -f $exStyle)
+    # WM_GETICON for the big icon and the small one: the sticky note the taskbar and Alt+Tab show.
+    $bigIcon = [NoteCheckNative]::SendMessage($note.Hwnd, 0x007F, [IntPtr]1, [IntPtr]::Zero)
+    $smallIcon = [NoteCheckNative]::SendMessage($note.Hwnd, 0x007F, [IntPtr]0, [IntPtr]::Zero)
+    Add-Result 'Open' 'The window has its icon, big and small' (($bigIcon -ne [IntPtr]::Zero) -and ($smallIcon -ne [IntPtr]::Zero)) "big: $($bigIcon -ne [IntPtr]::Zero), small: $($smallIcon -ne [IntPtr]::Zero)"
 
     # A note started by a script in the background may open behind the active window, so bring it forward before
     # reading the screen. Opened from File Explorer, Windows lets it come to the front by itself.
@@ -301,4 +311,5 @@ $lines = @(
     '13. Drag the corner grip at the bottom right. The note grows and shrinks, but not below 200 by 160 or above 600 by 600.'
 )
 [System.IO.File]::WriteAllLines((Join-Path $PSScriptRoot 'result.md'), $lines, $utf8)
+Restore-InstalledCopy $installedCopy
 "$passed of $($results.Count) passed"

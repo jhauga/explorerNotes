@@ -84,8 +84,13 @@ public sealed partial class NoteWindow : WindowEx
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
 
         ApplyChrome();
+
+        // The sticky note on the taskbar and in Alt+Tab. Without it the window answered no icon at all (PLAN.md section
+        // 11, experiment F).
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "note.ico"));
         _messages = new WindowMessageMonitor(this);
-        _messages.WindowMessageReceived += OnWindowMessage;
+        // Window messages come from Windows through the window's subclass procedure, where an error would end the app.
+        _messages.WindowMessageReceived += (sender, e) => Guard.Run("a note window message", () => OnWindowMessage(sender, e));
         AppWindow.Changed += OnAppWindowChanged;
         AppWindow.Closing += OnClosing;
         Closed += (_, _) => _messages.Dispose();
@@ -93,14 +98,16 @@ public sealed partial class NoteWindow : WindowEx
         _autosave = DispatcherQueue.CreateTimer();
         _autosave.Interval = AutosaveDelay;
         _autosave.IsRepeating = false;
-        _autosave.Tick += (_, _) => SaveBody();
+        _autosave.Tick += Guard.Tick("autosave", () => SaveBody());
 
         _clickOutside = new ClickOutsideWatcher(DispatcherQueue);
         _clickOutside.ClickedOutside += (_, _) =>
         {
-            DebugLog.Write("close: click outside");
+            AppLog.Write(LogLevel.Detail, "close: click outside");
             TryClose();
         };
+
+        _clickOutside.Start();
 #if DEBUG
         // The check scripts set this, so that someone using the computer while they run does not close their notes.
         if (Environment.GetEnvironmentVariable("EXPLORERNOTE_CHECKS") == "1")
@@ -131,7 +138,7 @@ public sealed partial class NoteWindow : WindowEx
             }
         };
         TitleBox.Paste += OnTitlePaste;
-        TitleBox.TextChanged += (_, _) => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, PlaceColon);
+        TitleBox.TextChanged += (_, _) => Guard.Enqueue(DispatcherQueue, DispatcherQueuePriority.Low, "the title's colon", PlaceColon);
         TitleBox.SizeChanged += (_, _) => PlaceColon();
         BodyBox.PreviewKeyDown += OnBodyPreviewKeyDown;
         BodyBox.TextChanged += OnBodyTextChanged;
@@ -159,11 +166,28 @@ public sealed partial class NoteWindow : WindowEx
     /// <summary>The note's file, which changes when the note is renamed here or elsewhere.</summary>
     internal string CurrentPath => _path;
 
+    /// <summary>The note window's handle, for the copy of the app that may bring it to the front.</summary>
+    internal nint Handle => _hwnd;
+
     /// <summary>Brings the note's window to the front.</summary>
-    internal void BringForward()
+    internal void BringForward() => ShowInFront("brought forward");
+
+    // Shows the window in front of the others. Windows lets this copy take the foreground only in some cases (PLAN.md
+    // section 5.8). When it does not, the note still goes on top of the other windows, without focus, and never stays
+    // behind them; the copy the owner just started, which may take the foreground, then brings it there.
+    private void ShowInFront(string why)
     {
         Activate();
-        _ = NativeMethods.SetForegroundWindow(_hwnd);
+        bool taken = NativeMethods.SetForegroundWindow(_hwnd);
+        bool front = NativeMethods.GetForegroundWindow() == _hwnd;
+        if (!front)
+        {
+            // Raised to the top of the ordinary windows and lowered back among them at once, so it does not stay on top.
+            _ = NativeMethods.SetWindowPos(_hwnd, NativeMethods.HwndTopmost, 0, 0, 0, 0, NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
+            _ = NativeMethods.SetWindowPos(_hwnd, NativeMethods.HwndNoTopmost, 0, 0, 0, 0, NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
+        }
+
+        AppLog.Write(LogLevel.Detail, $"note {why}: Windows let it take the front: {taken}; in front: {front}{(front ? string.Empty : "; put on top without focus")}");
     }
 
     /// <summary>Saves and closes. False, with the note left open and the reason shown, when the text cannot be saved.</summary>
@@ -211,7 +235,7 @@ public sealed partial class NoteWindow : WindowEx
             BodyBox.Focus(FocusState.Programmatic);
             BodyBox.Select(BodyBox.Text.Length, 0);
         };
-        Activate();
+        ShowInFront("opened");
     }
 
     private void ApplyChrome()
@@ -236,14 +260,14 @@ public sealed partial class NoteWindow : WindowEx
         SystemBackdrop = new TransparentTintBackdrop { TintColor = Colors.Transparent };
     }
 
-    private void OnColorValuesChanged(UISettings sender, object args) => DispatcherQueue.TryEnqueue(ApplyLook);
+    private void OnColorValuesChanged(UISettings sender, object args) => Guard.Enqueue(DispatcherQueue, "a color change", ApplyLook);
 
     private void OnAnimationsEnabledChanged(UISettings sender, UISettingsAnimationsEnabledChangedEventArgs args) =>
-        DispatcherQueue.TryEnqueue(() =>
+        Guard.Enqueue(DispatcherQueue, "an animations setting change", () =>
         {
             if (!_closing)
             {
-                DebugLog.Write("animations setting changed");
+                AppLog.Write(LogLevel.Detail, "animations setting changed");
                 UpdateEffects();
             }
         });
@@ -275,7 +299,7 @@ public sealed partial class NoteWindow : WindowEx
     {
         bool animations = _uiSettings.AnimationsEnabled;
         bool highContrast = NativeMethods.IsHighContrastOn();
-        DebugLog.Write($"effects: animations {animations} (system parameter {NativeMethods.AreAnimationsOn()}), high contrast {highContrast}");
+        AppLog.Write(LogLevel.Detail, $"effects: animations {animations} (system parameter {NativeMethods.AreAnimationsOn()}), high contrast {highContrast}");
         _motion.EffectsOn = animations && !highContrast;
     }
 
@@ -425,7 +449,7 @@ public sealed partial class NoteWindow : WindowEx
             return;
         }
 
-        DebugLog.Write("close: asked by Windows");
+        AppLog.Write(LogLevel.Detail, "close: asked by Windows");
 
         if (SaveAll())
         {
@@ -479,16 +503,16 @@ public sealed partial class NoteWindow : WindowEx
         _outsideCheck = DispatcherQueue.CreateTimer();
         _outsideCheck.Interval = TimeSpan.FromMilliseconds(250);
         _outsideCheck.IsRepeating = false;
-        _outsideCheck.Tick += (_, _) => CheckOutsideChange();
+        _outsideCheck.Tick += Guard.Tick("the outside change check", () => CheckOutsideChange());
         _watcher = new FileSystemWatcher(folder)
         {
             NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
             EnableRaisingEvents = true,
         };
-        _watcher.Changed += (_, e) => DispatcherQueue.TryEnqueue(() => OnFolderEvent(e.FullPath, null));
-        _watcher.Created += (_, e) => DispatcherQueue.TryEnqueue(() => OnFolderEvent(e.FullPath, null));
-        _watcher.Deleted += (_, e) => DispatcherQueue.TryEnqueue(() => OnFolderEvent(e.FullPath, null));
-        _watcher.Renamed += (_, e) => DispatcherQueue.TryEnqueue(() => OnFolderEvent(e.OldFullPath, e.FullPath));
+        _watcher.Changed += (_, e) => Guard.Enqueue(DispatcherQueue, "the note's folder watcher", () => OnFolderEvent(e.FullPath, null));
+        _watcher.Created += (_, e) => Guard.Enqueue(DispatcherQueue, "the note's folder watcher", () => OnFolderEvent(e.FullPath, null));
+        _watcher.Deleted += (_, e) => Guard.Enqueue(DispatcherQueue, "the note's folder watcher", () => OnFolderEvent(e.FullPath, null));
+        _watcher.Renamed += (_, e) => Guard.Enqueue(DispatcherQueue, "the note's folder watcher", () => OnFolderEvent(e.OldFullPath, e.FullPath));
     }
 
     private void OnFolderEvent(string path, string? renamedTo)
@@ -548,7 +572,7 @@ public sealed partial class NoteWindow : WindowEx
             _diskText = theirs;
             BodyBox.Text = theirs;
             _savedText = BodyBox.Text;
-            DebugLog.Write("reloaded after an outside change");
+            AppLog.Write(LogLevel.Detail, "reloaded after an outside change");
             return;
         }
 
@@ -573,7 +597,7 @@ public sealed partial class NoteWindow : WindowEx
             TitleBox.Text = _savedTitle;
         }
 
-        DebugLog.Write($"followed a rename to {Path.GetFileName(newPath)}");
+        AppLog.Write(LogLevel.Detail, $"followed a rename to {Path.GetFileName(newPath)}");
     }
 
     private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
@@ -581,7 +605,7 @@ public sealed partial class NoteWindow : WindowEx
         if (e.Key == VirtualKey.Escape)
         {
             e.Handled = true;
-            DebugLog.Write("close: Esc");
+            AppLog.Write(LogLevel.Detail, "close: Esc");
             TryClose();
         }
         else if (e.Key == VirtualKey.S && IsControlDown())
@@ -786,7 +810,7 @@ public sealed partial class NoteWindow : WindowEx
     {
         if (e.Message.MessageId == NativeMethods.WmSettingChange)
         {
-            DebugLog.Write($"setting changed: 0x{(ulong)e.Message.WParam:X}");
+            AppLog.Write(LogLevel.Detail, $"setting changed: 0x{(ulong)e.Message.WParam:X}");
         }
 
         switch (e.Message.MessageId)
@@ -811,7 +835,7 @@ public sealed partial class NoteWindow : WindowEx
 
             case NativeMethods.WmSettingChange:
                 // A Windows setting changed while the note is open, perhaps animations or high contrast.
-                DispatcherQueue.TryEnqueue(() =>
+                Guard.Enqueue(DispatcherQueue, "a Windows setting change", () =>
                 {
                     if (!_closing)
                     {

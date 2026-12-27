@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tests for the parts of the app that call nothing in Windows. Their source files are compiled in from the app, so
+       the tests need neither WinUI nor a window. MSTest version from PowerToys' Directory.Packages.props. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>ExplorerNote.App.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" Version="4.5.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\ExplorerNote.App\Hotkey\HotkeyHolder.cs" Link="Linked\HotkeyHolder.cs" />
+    <Compile Include="..\..\src\ExplorerNote.App\Shell\ExplorerCall.cs" Link="Linked\ExplorerCall.cs" />
+  </ItemGroup>
+
+</Project>

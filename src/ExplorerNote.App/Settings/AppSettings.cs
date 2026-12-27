@@ -18,6 +18,12 @@ internal sealed record AppSettings
 
     /// <summary>Whether the app starts when Windows does, so the hotkey works from the start. Used by --install.</summary>
     public bool StartWithWindows { get; init; } = true;
+
+    /// <summary>
+    /// Whether the log also records each step: changes of the active window, commands, each step of making a note, and
+    /// clicks outside a note. Errors, start and stop, and what each hotkey press did are logged either way.
+    /// </summary>
+    public bool DetailedLog { get; init; }
 }
 
 /// <summary>Where the settings come from. PowerToys replaces this with its own settings storage.</summary>
@@ -72,19 +78,19 @@ internal sealed class JsonSettingsStore : ISettingsStore
         _reload = queue.CreateTimer();
         _reload.Interval = TimeSpan.FromMilliseconds(300);
         _reload.IsRepeating = false;
-        _reload.Tick += (_, _) =>
+        _reload.Tick += Guard.Tick("the settings reload", () =>
         {
             Read();
             Changed?.Invoke(this, EventArgs.Empty);
-        };
+        });
         _watcher = new FileSystemWatcher(folder, "settings.json")
         {
             NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
             EnableRaisingEvents = true,
         };
-        _watcher.Changed += (_, _) => _queue.TryEnqueue(Restart);
-        _watcher.Created += (_, _) => _queue.TryEnqueue(Restart);
-        _watcher.Renamed += (_, _) => _queue.TryEnqueue(Restart);
+        _watcher.Changed += (_, _) => Guard.Enqueue(_queue, "the settings watcher", Restart);
+        _watcher.Created += (_, _) => Guard.Enqueue(_queue, "the settings watcher", Restart);
+        _watcher.Renamed += (_, _) => Guard.Enqueue(_queue, "the settings watcher", Restart);
     }
 
     public event EventHandler? Changed;
