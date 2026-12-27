@@ -88,7 +88,7 @@ Taken from the PowerToys repository on 2026-12-26:
 
 | Setting | Value | Source |
 | --- | --- | --- |
-| .NET SDK | 11.0.101, roll forward disabled | `global.json` in the repository root |
+| .NET SDK | 11.0.101, roll forward disabled. This repository's `global.json` copies that and adds one setting PowerToys does not have: `"test": { "runner": "Microsoft.Testing.Platform" }`, which the .NET 11 SDK requires before `dotnet test` runs MSTest's own runner | `global.json` in the repository root |
 | Target framework | `net11.0-windows10.0.26100.0` | `src/Common.Dotnet.props` |
 | Windows SDK package | 10.0.26100.87 | `src/Common.Dotnet.props` |
 | Minimum Windows version | 10.0.19041.0 | `src/Common.Dotnet.props` |
@@ -107,6 +107,7 @@ ExplorerNote/
   PLAN.md
   README.md
   ExplorerNote.slnx                  Visual Studio solution
+  global.json                        the .NET SDK version, pinned as PowerToys pins it, and the test runner
   Directory.Build.props              target framework and warning settings, copied from PowerToys
   assets/
     note.ico                         the file type icon, several sizes in one file
@@ -116,6 +117,7 @@ ExplorerNote/
       NoteFile.cs                    create, read, save, rename, each one refusing to overwrite
       NoteSort.cs                    the sort comparison Explorer uses, for tests
       Result.cs                      a success or a human-readable failure reason
+      Strings.resx, Strings.cs       the failure reasons people read, in a resource file
     ExplorerNote.App/                the WinUI 3 app
       Program.cs                     single instance, command line, hands a file to the running copy
       Window/                        the sticky note window and its animation
@@ -127,6 +129,7 @@ ExplorerNote/
       Strings/en-us/Resources.resw   every piece of text the user sees
   tests/
     ExplorerNote.Core.Tests/         automated tests for the Core library
+    ExplorerNote.Core.FakeWriter/    a helper the tests end partway through a save
   experiments/                       throwaway code from Phase 1, one folder each
   docs/
 ```
@@ -135,7 +138,8 @@ Rules for the layout:
 
 - `ExplorerNote.Core` references nothing but .NET. It can be tested on any machine with the SDK, with no Explorer and no window.
 - The four folders `Hotkey`, `Registration`, `Settings` and `Tray` are the parts PowerToys replaces later. Each one sits behind one interface (`IHotkeyListener`, `IFileTypeRegistrar`, `IStartupRegistrar`, `ISettingsStore`), so the PowerToys version swaps in without touching `Window` or `Shell`.
-- Every string the user sees lives in `Resources.resw` from the first commit. PowerToys requires it and retrofitting is painful.
+- Every string the user sees lives in a resource file from the first commit: `Resources.resw` in the app, `Strings.resx` in `ExplorerNote.Core`, the usual kind for a plain .NET library. PowerToys requires it and retrofitting is painful.
+- The experiments folder has a `Directory.Build.props` of its own that is empty on purpose, so the repository's build settings do not change how the throwaway experiments build.
 
 ## 5. Design
 
@@ -155,27 +159,32 @@ A note is a note because of its extension. The prefix is a convention for sortin
 
 Building a file name from a title:
 
-1. Replace forbidden characters. `:` becomes ` -` so that `NOTE: text` becomes `NOTE - text`. `/`, `\` and `|` become `-`. `"` becomes `'`. `<` and `>` become `(` and `)`. `*` and `?` are removed. Runs of spaces collapse to one.
-2. Trim spaces and dots from both ends. Windows drops trailing dots and spaces itself, so a name that ends in one would silently change.
-3. If the result is empty, use `New Note`.
-4. If the result, upper-cased, is one of Windows' reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`), append `_`. With the default prefix this cannot happen, since `#CON` is not reserved, but with an empty prefix it can.
+1. Drop any `:` at the end of the title, since the window shows one anyway. A user who types `Groceries:` gets `Groceries`.
+2. Replace forbidden characters. Any other `:` becomes ` - `, and the spaces collapse in step 3, so `NOTE: text` becomes `NOTE - text` and `Time: 10:30` becomes `Time - 10 - 30`. `/`, `\` and `|` become `-`. `"` becomes `'`. `<` and `>` become `(` and `)`. `*` and `?` are removed. Control characters, such as a tab or a line break pasted in, become spaces.
+3. Collapse runs of spaces to one, then trim spaces and dots from both ends. Windows' shell does not accept names that end in a dot or a space.
+4. If the result is empty, use `New Note`.
 5. Add the prefix, unless the title already starts with it. A title the user typed as `#Groceries` becomes `#Groceries`, not `##Groceries`.
-6. Add the extension.
-7. If the full path would exceed Windows' limit, shorten the title from the end until it fits. The limit is 259 characters for the whole path unless the machine has long paths enabled; this machine has them enabled, but the app uses 259 so that notes copy safely to machines that do not.
-8. If a file with that name exists, append ` (2)`, then ` (3)`, and so on, the way Explorer does.
+6. If the full path would be too long, shorten the title from the end until it fits, cutting only between whole characters so an emoji or accented letter is never split. Two limits apply, both from Microsoft's "Maximum Path Length Limitation" page: 259 characters for the whole path (`MAX_PATH`, 260, less its terminating null), and 255 for a single name. Both are measured for the temporary file a save writes, which is 5 characters longer than the note's name (section 5.3), so a note can always be saved where it was created. This machine has long paths enabled, but the app keeps to 259 so notes copy safely to machines that do not.
+7. If the name is one of Windows' reserved device names, alone or followed by a dot and more, add `_` right after the device name: `CON` becomes `CON_` and `CON.notes` becomes `CON_.notes`. The list, from Microsoft's "Naming Files, Paths, and Namespaces" page: `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `COM¹`, `COM²`, `COM³`, `LPT1` to `LPT9`, `LPT¹`, `LPT²`, `LPT³`, in any case. With the default prefix this cannot happen, since `#CON` is not reserved, but with an empty prefix it can. This runs after shortening, because shortening `CONSOLE` could otherwise leave `CON`.
+8. Add the extension. If a file or folder with that name exists, add ` (2)`, then ` (3)`, and so on, the way Explorer does.
 
-Reading a title back: strip the extension, then strip the prefix if present. Everything else is the title. The `:` shown in the window is never part of the name.
+Reading a title back: strip the extension, then strip the prefix if present, then any spaces after it. Everything else is the title. When stripping the prefix would leave nothing, as with `#.xnote`, the whole name `#` is the title. The `:` shown in the window is never part of the name.
+
+Because cleaning can change a name, for example `# spaced hash` read back as `spaced hash` and saved as `#spaced hash`, the window renames the file only when the user actually changed the title text.
 
 Renaming from the window: same steps. A rename that changes only upper and lower case is allowed and done directly, because Windows treats it as the same file. A rename onto a name another file holds is refused with a message; the note stays open with its title field still editable.
 
 Prefix setting rules:
 
-- Default `#`. May be empty. May hold any characters Windows allows in names. Leading and trailing spaces are kept, so `# ` is a valid choice. Experiment C showed that among `!`, `_`, `.`, `(`, `[`, `@`, digits and letters, only `!` sorts ahead of `#`.
+- Default `#`. May be empty. May hold up to 16 characters, any that Windows allows in names. Leading and trailing spaces are kept, so `# ` is a valid choice. A name that starts with the prefix less its trailing spaces counts as prefixed too, so with `# ` the name `#Groceries` is not given a second mark. Experiment C showed that among `!`, `_`, `.`, `(`, `[`, `@`, digits and letters, only `!` sorts ahead of `#`.
 - Changing the setting does nothing to existing notes. They keep their names and still open. A later version may offer a rename-all command.
 
 ### 5.3 Saving
 
-- Write to a temporary file in the same folder, named with a leading `~` and the hidden attribute, then replace the note with it in one step using the Windows replace-file call. If the computer loses power in the middle, the old note is whole and only the temporary file is left behind. The next open removes stale temporary files that belong to it.
+- Write to a temporary file in the same folder, named `~` plus the note's file name plus `.tmp`, for example `~#Groceries.xnote.tmp`, with the hidden attribute, then replace the note with it in one step using the Windows replace-file call. If the computer loses power in the middle, the old note is whole and only the temporary file is left behind. The next open of that note removes it.
+- A file at the temporary path counts as the app's own only while it is hidden, as a save leaves it. Anything else there belongs to someone else: the save is refused with a reason that names the file, and that file is never touched.
+- A note that no longer exists, because it was deleted while open, is written anew directly; there is no old text to protect.
+- If the replace removes the old note but cannot rename the new text into place, the temporary file holds the only copy, so the app moves it to the note's name. Microsoft's `ReplaceFileW` page documents this outcome for error 1176, `ERROR_UNABLE_TO_MOVE_REPLACEMENT`: "the replaced file no longer exists and the replacement file exists under its original name."
 - Autosave one second after typing stops, and on close.
 - Only the note being saved is ever written. No other file is overwritten or deleted.
 - The window never holds the file open. It reads and closes when it opens, and touches the file again only at save time. Experiment D showed that any open write handle, even one that allows full sharing, makes the preview pane show nothing.
@@ -317,6 +326,8 @@ Created by the experiments on 2026-12-26 and removed when they ended. Each row i
 
 ### Development machine
 
+The automated tests write only inside this repository: each test makes a scratch folder of its own under its build output, `tests\ExplorerNote.Core.Tests\bin\`, which git ignores, and removes it when the test ends.
+
 Created on the development machine by the build tools, not by the app. The app's `--uninstall` never touches them. They stay for as long as the project is built here, and go when the tools are uninstalled or the caches are cleared with `dotnet nuget locals all --clear`.
 
 | Kind | Path | What | Created by | Listed |
@@ -324,7 +335,8 @@ Created on the development machine by the build tools, not by the app. The app's
 | Folder | `C:\Program Files\dotnet\sdk\11.0.101\` and the 11.0.1 runtimes beside the existing ones | the .NET SDK | `winget`, on 2026-12-26, with the owner's yes to decision 11 | before |
 | Folder | `C:\Program Files\Microsoft Visual Studio\18\Community\` | the `.NET desktop development` workload and the `Windows App SDK C# Templates` component added to the existing installation | the Visual Studio Installer, with the owner's yes to decisions 12 and 13 | before |
 | Folder | `%USERPROFILE%\.dotnet\` | the SDK's first-run marker files and telemetry store | the SDK's first command, on 2026-12-26 | after: the first `dotnet --list-sdks` that confirmed the install created it. Every later `dotnet` command in this project runs with `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` set for that command only |
-| Folder | `%USERPROFILE%\.nuget\packages\` | downloaded packages: `Microsoft.WindowsAppSDK` 2.7.2 and its parts, `WinUIEx` 2.9.3, and the test packages from Phase 2 on. The folder already existed; new package folders are added inside it | NuGet, at the first restore | before |
+| Folder | `%USERPROFILE%\.nuget\packages\` | downloaded packages: `Microsoft.WindowsAppSDK` 2.7.2 and its parts, `WinUIEx` 2.9.3, `Microsoft.Windows.SDK.NET.Ref` 10.0.26100.87, and `MSTest` 4.5.3 with its parts. The folder already existed; new package folders are added inside it | NuGet, at each first restore | before |
+| Folder | `%USERPROFILE%\.templateengine\` | `packages\`, empty, and `dotnetcli\11.0.101\`, the SDK's template cache | `packages\` by the SDK during the first build on 2026-12-26, `dotnetcli\` by the one `dotnet new sln` in Phase 2 | after: neither was foreseen. Found by checking the user profile after `dotnet new`. No more `dotnet new` commands are planned; project files are written by hand |
 | File | `%APPDATA%\NuGet\NuGet.Config` | NuGet's default settings, pointing at nuget.org | NuGet, at the first restore | before |
 | Folders | `%LOCALAPPDATA%\NuGet\v3-cache\`, `%LOCALAPPDATA%\NuGet\plugins-cache\` | NuGet's download caches | NuGet, at the first restore | before |
 
@@ -360,6 +372,21 @@ Uninstall never touches a note. Afterward notes are files with a visible `.xnote
 | Install | Registry export before install matches export after uninstall | yes, with a script | |
 | Preview | Each case in section 5.6 shows in the pane | | yes |
 
+Phase 2 result, 2026-12-26: `dotnet test --solution ExplorerNote.slnx` runs 109 test cases in `tests/ExplorerNote.Core.Tests`, and all 109 passed on each of three runs in a row. They cover every row above under Names, Files and Sorting marked `runs by itself`. For the invalid UTF-8 row, the library reports the problem and the warning text; keeping the note read-only until an edit is the window's job, in Phase 3. The interrupted save is tested twice: a save that fails partway inside the process, and a helper process that the test ends while it is 4096 bytes into the temporary file, after which the old note is byte for byte the same and the next open removes the leftover file.
+
+The tests also cover cases the list above did not name:
+
+- `COM¹`, `LPT9`, `CON.notes`, and names that are not reserved, such as `COM0` and `CONSOLE`
+- a byte order mark dropped on read
+- reading a note while another program has it open for writing
+- a file of someone else's at the temporary path, which is left alone while the save is refused with its name
+- a note deleted while open, which the next save recreates, and a note deleted in the middle of a save, whose new text still lands under its name
+- a read-only note, and a folder the user may not create files in, both refused with a reason and the note unchanged
+- the prefix returning after a rename in File Explorer, with ` (2)` when the name is taken
+- shortening that never splits an emoji, and the 255 character limit on a single name
+
+The first run had one failure, a real bug: a byte order mark at the start of a file was not dropped, because the check compared against an encoder set up to have no mark. It now compares against the three bytes themselves.
+
 ## 8. Risks
 
 Riskiest first. Each has the Phase 1 experiment that tests it and the fallback if the experiment fails.
@@ -389,7 +416,7 @@ Outcome after Phase 1, by risk number:
 | Phase | What done means |
 | --- | --- |
 | 1 Small experiments | Tools installed, `git init` done with a `.gitignore` that re-includes what the global excludes hide. Every experiment in section 8 has a written result in section 11. Every registry entry and scratch file the experiments made is removed |
-| 2 Note files | `ExplorerNote.Core` builds and every test in section 7 marked `runs by itself` under Names and Files passes |
+| 2 Note files | `ExplorerNote.Core` builds and every test in section 7 marked `runs by itself` under Names and Files passes. Done 2026-12-26: 109 of 109 |
 | 3 Sticky note window | The window shows the note in the chosen look, saves on the autosave delay, click outside and Esc, renames from the title, refuses to maximize by every route, and reports failed saves |
 | 4 Movement | Lift, tilt and settle measured as smooth, all off when Windows animations are off, and dragging never closes |
 | 5 Hotkey and Explorer | The file type is registered for development, the hotkey creates a note in the active tab and starts rename mode, the prefix returns, and every row of the places table behaves as written |

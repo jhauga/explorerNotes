@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- MSTest version from PowerToys' Directory.Packages.props. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>ExplorerNote.Core.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" Version="4.5.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ExplorerNote.Core\ExplorerNote.Core.csproj" />
+    <ProjectReference Include="..\ExplorerNote.Core.FakeWriter\ExplorerNote.Core.FakeWriter.csproj" />
+  </ItemGroup>
+
+</Project>

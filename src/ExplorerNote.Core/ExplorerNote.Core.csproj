@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The note logic: names, files and sorting. No window, no hotkey, no registry. -->
+  <PropertyGroup>
+    <RootNamespace>ExplorerNote.Core</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ExplorerNote.Core.Tests" />
+    <InternalsVisibleTo Include="ExplorerNote.Core.FakeWriter" />
+  </ItemGroup>
+
+</Project>

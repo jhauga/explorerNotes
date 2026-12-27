@@ -1,0 +1,4 @@
+<Project>
+  <!-- Experiments are throwaway and keep their own settings. This file stops the repository's Directory.Build.props
+       from applying here. -->
+</Project>
