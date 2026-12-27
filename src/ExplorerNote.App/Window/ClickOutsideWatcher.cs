@@ -52,6 +52,7 @@ internal sealed unsafe class ClickOutsideWatcher : IDisposable
             _ = NativeMethods.GetWindowThreadProcessId(top, out uint owner);
             if (owner != watcher._processId)
             {
+                DebugLog.Write($"button press 0x{(int)message:X} outside at {hookInfo->Pt.X},{hookInfo->Pt.Y} on a window of process {owner}, flags 0x{hookInfo->Flags:X}");
                 watcher._queue.TryEnqueue(() => watcher.ClickedOutside?.Invoke(watcher, EventArgs.Empty));
             }
         }

@@ -24,7 +24,11 @@ internal static unsafe partial class NativeMethods
     public const int WmXButtonDown = 0x020B;
     public const uint GaRoot = 2;
 
+    public const uint WmSettingChange = 0x001A;
     public const uint SpiGetHighContrast = 0x0042;
+    public const uint SpiSetHighContrast = 0x0043;
+    public const uint SpiGetClientAreaAnimation = 0x1042;
+    public const uint SpiSetClientAreaAnimation = 0x1043;
     public const uint HcfHighContrastOn = 0x00000001;
 
     public const uint SeeMaskClassName = 0x00000001;
@@ -103,9 +107,20 @@ internal static unsafe partial class NativeMethods
         return SystemParametersInfoW(SpiGetHighContrast, info.Size, ref info, 0) && (info.Flags & HcfHighContrastOn) != 0;
     }
 
+    /// <summary>Whether Windows' animation setting, Animation effects in Settings, is on.</summary>
+    public static bool AreAnimationsOn()
+    {
+        int on = 1;
+        return !SystemParametersInfoBool(SpiGetClientAreaAnimation, 0, ref on, 0) || on != 0;
+    }
+
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SystemParametersInfoW(uint action, uint param, ref HighContrastInfo info, uint update);
+
+    [LibraryImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SystemParametersInfoBool(uint action, uint param, ref int value, uint update);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

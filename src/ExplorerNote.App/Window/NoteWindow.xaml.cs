@@ -48,6 +48,7 @@ public sealed partial class NoteWindow : WindowEx
     private readonly UISettings _uiSettings = new();
     private readonly SpriteVisual _shadowSprite;
     private readonly DropShadow _shadow;
+    private readonly NoteMotion _motion;
 
     private string _path;
     private string _savedTitle = string.Empty;
@@ -90,22 +91,25 @@ public sealed partial class NoteWindow : WindowEx
         _autosave.Tick += (_, _) => SaveBody();
 
         _clickOutside = new ClickOutsideWatcher(DispatcherQueue);
-        _clickOutside.ClickedOutside += (_, _) => TryClose();
+        _clickOutside.ClickedOutside += (_, _) =>
+        {
+            DebugLog.Write("close: click outside");
+            TryClose();
+        };
 
         Compositor compositor = ElementCompositionPreview.GetElementVisual(ShadowHost).Compositor;
         _shadow = compositor.CreateDropShadow();
         _shadow.Color = Colors.Black;
-        _shadow.Offset = new Vector3(0, 4, 0);
-        _shadow.BlurRadius = 12;
-        _shadow.Opacity = 0.18f;
         _shadowSprite = compositor.CreateSpriteVisual();
         _shadowSprite.Offset = new Vector3(2, 2, 0);
         _shadowSprite.Shadow = _shadow;
         ElementCompositionPreview.SetElementChildVisual(ShadowHost, _shadowSprite);
+        _motion = new NoteMotion(PaperHost, _shadow);
 
         Root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnRootKeyDown), handledEventsToo: true);
         Root.ActualThemeChanged += (_, _) => ApplyLook();
         _uiSettings.ColorValuesChanged += OnColorValuesChanged;
+        _uiSettings.AnimationsEnabledChanged += OnAnimationsEnabledChanged;
         TitleBox.PreviewKeyDown += OnTitlePreviewKeyDown;
         TitleBox.LostFocus += (_, _) =>
         {
@@ -121,11 +125,19 @@ public sealed partial class NoteWindow : WindowEx
         BodyBox.TextChanged += OnBodyTextChanged;
         Paper.PointerPressed += OnPaperPointerPressed;
         Paper.PointerMoved += OnPaperPointerMoved;
-        Paper.PointerReleased += (_, e) => EndPointer(Paper, e);
-        Paper.PointerCaptureLost += (_, _) => _dragging = false;
+        Paper.PointerReleased += (_, e) =>
+        {
+            Paper.ReleasePointerCapture(e.Pointer);
+            EndDrag();
+        };
+        Paper.PointerCaptureLost += (_, _) => EndDrag();
         Grip.PointerPressed += OnGripPointerPressed;
         Grip.PointerMoved += OnGripPointerMoved;
-        Grip.PointerReleased += (_, e) => EndPointer(Grip, e);
+        Grip.PointerReleased += (_, e) =>
+        {
+            Grip.ReleasePointerCapture(e.Pointer);
+            _resizing = false;
+        };
         Grip.PointerCaptureLost += (_, _) => _resizing = false;
 
         Load();
@@ -186,6 +198,16 @@ public sealed partial class NoteWindow : WindowEx
 
     private void OnColorValuesChanged(UISettings sender, object args) => DispatcherQueue.TryEnqueue(ApplyLook);
 
+    private void OnAnimationsEnabledChanged(UISettings sender, UISettingsAnimationsEnabledChangedEventArgs args) =>
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_closing)
+            {
+                DebugLog.Write("animations setting changed");
+                UpdateEffects();
+            }
+        });
+
     private void ApplyLook()
     {
         if (_closing)
@@ -202,6 +224,19 @@ public sealed partial class NoteWindow : WindowEx
         Paper.BorderBrush = new SolidColorBrush(_uiSettings.UIElementColor(UIElementType.WindowText));
         _shadowSprite.Brush = _shadowSprite.Compositor.CreateColorBrush(paper);
         _shadowSprite.IsVisible = !highContrast;
+        PaperColor = paper;
+        UpdateEffects();
+    }
+
+    // Lift, tilt and settle follow Windows' animation setting, Animation effects in Settings, and are off in high
+    // contrast, where the note has no shadow to lift. Read when the note opens, each time it is picked up, and when
+    // Windows reports a change.
+    private void UpdateEffects()
+    {
+        bool animations = _uiSettings.AnimationsEnabled;
+        bool highContrast = NativeMethods.IsHighContrastOn();
+        DebugLog.Write($"effects: animations {animations} (system parameter {NativeMethods.AreAnimationsOn()}), high contrast {highContrast}");
+        _motion.EffectsOn = animations && !highContrast;
     }
 
     private void Load()
@@ -330,6 +365,8 @@ public sealed partial class NoteWindow : WindowEx
     private void StopEverything()
     {
         _closing = true;
+        CompositionTarget.Rendering -= OnDragFrame;
+        _uiSettings.AnimationsEnabledChanged -= OnAnimationsEnabledChanged;
         _autosave.Stop();
         _clickOutside.Dispose();
         _uiSettings.ColorValuesChanged -= OnColorValuesChanged;
@@ -342,6 +379,8 @@ public sealed partial class NoteWindow : WindowEx
         {
             return;
         }
+
+        DebugLog.Write("close: asked by Windows");
 
         if (SaveAll())
         {
@@ -400,6 +439,7 @@ public sealed partial class NoteWindow : WindowEx
         if (e.Key == VirtualKey.Escape)
         {
             e.Handled = true;
+            DebugLog.Write("close: Esc");
             TryClose();
         }
         else if (e.Key == VirtualKey.S && IsControlDown())
@@ -486,14 +526,13 @@ public sealed partial class NoteWindow : WindowEx
 
     private void OnPaperPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (!e.GetCurrentPoint(Paper).Properties.IsLeftButtonPressed)
+        if (!e.GetCurrentPoint(Paper).Properties.IsLeftButtonPressed || !Paper.CapturePointer(e.Pointer))
         {
             return;
         }
 
-        _ = NativeMethods.GetCursorPos(out _pressCursor);
-        _pressWindow = AppWindow.Position;
-        _dragging = Paper.CapturePointer(e.Pointer);
+        _ = NativeMethods.GetCursorPos(out NativeMethods.Point cursor);
+        StartDrag(cursor);
         e.Handled = true;
     }
 
@@ -501,9 +540,56 @@ public sealed partial class NoteWindow : WindowEx
     {
         if (_dragging)
         {
-            // Moved by hand rather than through Windows' own move, so Windows never snaps or maximizes the note.
-            _ = NativeMethods.GetCursorPos(out NativeMethods.Point now);
-            AppWindow.Move(new PointInt32(_pressWindow.X + now.X - _pressCursor.X, _pressWindow.Y + now.Y - _pressCursor.Y));
+            _ = NativeMethods.GetCursorPos(out NativeMethods.Point cursor);
+            DragTo(cursor);
+        }
+    }
+
+    /// <summary>The note is picked up with the pointer at <paramref name="cursor"/>, in screen pixels.</summary>
+    internal void StartDrag(NativeMethods.Point cursor)
+    {
+        _pressCursor = cursor;
+        _pressWindow = AppWindow.Position;
+        _dragging = true;
+        UpdateEffects();
+        _motion.Lift(cursor.X / _scale);
+        CompositionTarget.Rendering -= OnDragFrame;
+        CompositionTarget.Rendering += OnDragFrame;
+    }
+
+    /// <summary>
+    /// The held note follows the pointer. It is moved by the app rather than through Windows' own move, so Windows
+    /// never snaps or maximizes it.
+    /// </summary>
+    internal void DragTo(NativeMethods.Point cursor)
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        AppWindow.Move(new PointInt32(_pressWindow.X + cursor.X - _pressCursor.X, _pressWindow.Y + cursor.Y - _pressCursor.Y));
+        _motion.Track(cursor.X / _scale);
+    }
+
+    /// <summary>The note is let go.</summary>
+    internal void EndDrag()
+    {
+        if (!_dragging)
+        {
+            return;
+        }
+
+        _dragging = false;
+        CompositionTarget.Rendering -= OnDragFrame;
+        _motion.Settle();
+    }
+
+    private void OnDragFrame(object? sender, object e)
+    {
+        if (!_closing)
+        {
+            _motion.OnFrame();
         }
     }
 
@@ -528,13 +614,6 @@ public sealed partial class NoteWindow : WindowEx
             _ = NativeMethods.GetCursorPos(out NativeMethods.Point now);
             SetPaperSize(_pressPaperWidth + ((now.X - _pressCursor.X) / _scale), _pressPaperHeight + ((now.Y - _pressCursor.Y) / _scale));
         }
-    }
-
-    private void EndPointer(UIElement element, PointerRoutedEventArgs e)
-    {
-        _dragging = false;
-        _resizing = false;
-        element.ReleasePointerCapture(e.Pointer);
     }
 
     private void SetPaperSize(double width, double height)
@@ -563,6 +642,11 @@ public sealed partial class NoteWindow : WindowEx
 
     private unsafe void OnWindowMessage(object? sender, WindowMessageEventArgs e)
     {
+        if (e.Message.MessageId == NativeMethods.WmSettingChange)
+        {
+            DebugLog.Write($"setting changed: 0x{(ulong)e.Message.WParam:X}");
+        }
+
         switch (e.Message.MessageId)
         {
             case NativeMethods.WmSysCommand when ((int)e.Message.WParam & 0xFFF0) == NativeMethods.ScMaximize:
@@ -583,6 +667,17 @@ public sealed partial class NoteWindow : WindowEx
 
                 break;
 
+            case NativeMethods.WmSettingChange:
+                // A Windows setting changed while the note is open, perhaps animations or high contrast.
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!_closing)
+                    {
+                        UpdateEffects();
+                    }
+                });
+                break;
+
             case NativeMethods.WmDpiChanged:
                 // Moved to a monitor with different scaling: keep the note's size in device-independent pixels.
                 _scale = ((int)e.Message.WParam & 0xFFFF) / 96.0;
@@ -593,6 +688,23 @@ public sealed partial class NoteWindow : WindowEx
                 break;
         }
     }
+
+    /// <summary>The paper's color as drawn now.</summary>
+    internal Color PaperColor { get; private set; }
+
+    /// <summary>The screen's scale for this window: 1 at 100 percent, 1.25 at 125 percent.</summary>
+    internal double DisplayScale => _scale;
+
+    /// <summary>The paper's width, in device-independent pixels.</summary>
+    internal double PaperWidthDip => _paperWidth;
+
+    /// <summary>The margin around the paper, in device-independent pixels.</summary>
+    internal static double PaperMarginDip => MarginDip;
+
+    internal NoteMotion Motion => _motion;
+
+    /// <summary>Stops closing on clicks outside. Used only by the debug build's motion check.</summary>
+    internal void IgnoreClicksOutside() => _clickOutside.Dispose();
 
     private int Px(double dip) => (int)Math.Round(dip * _scale);
 

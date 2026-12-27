@@ -25,6 +25,18 @@ public partial class App : Application
 
         try
         {
+#if DEBUG
+            // Debug builds only: ExplorerNote.exe --motion-check <output folder> <note>, used by
+            // tests/WindowChecks/Run-MotionChecks.ps1.
+            if (commandLine.Length == 4 && commandLine[1] == "--motion-check")
+            {
+                _window = new NoteWindow(commandLine[3], NoteName.DefaultPrefix);
+                _window.Closed += (_, _) => Exit();
+                _window.Open();
+                _ = new MotionCheck(_window, commandLine[2]).RunAsync();
+                return;
+            }
+#endif
             _window = new NoteWindow(commandLine[1], NoteName.DefaultPrefix);
             _window.Closed += (_, _) => Exit();
             _window.Open();

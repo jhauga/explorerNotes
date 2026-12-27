@@ -120,7 +120,8 @@ ExplorerNote/
       Strings.resx, Strings.cs       the failure reasons people read, in a resource file
     ExplorerNote.App/                the WinUI 3 app
       Program.cs                     single instance, command line, hands a file to the running copy
-      Window/                        the sticky note window, its click-outside watcher, and later its animation
+      Window/                        the sticky note window, its click-outside watcher, its movement (NoteMotion), and a
+                                     debug-only motion check
       Shell/                         talks to Explorer: active tab, create and rename
       Hotkey/                        hears the hotkey only while Explorer is active
       Registration/                  file type, start with Windows, uninstall entry
@@ -130,7 +131,8 @@ ExplorerNote/
   tests/
     ExplorerNote.Core.Tests/         automated tests for the Core library
     ExplorerNote.Core.FakeWriter/    a helper the tests end partway through a save
-    WindowChecks/                    scripts that drive the real note window, and its latest result.md
+    WindowChecks/                    scripts that drive the real note window: Run-WindowChecks.ps1 and Run-MotionChecks.ps1,
+                                     with their latest result.md and motion-result.md
   experiments/                       throwaway code from Phase 1, one folder each
   docs/
 ```
@@ -247,11 +249,12 @@ The Phase 3 checks in `tests/WindowChecks/Run-WindowChecks.ps1` send each of the
 
 ### 5.5 Movement
 
-- Pick up: over 150 milliseconds the paper scales to 1.03 and the shadow goes from rest to lifted.
-- Drag: the paper tilts up to 3 degrees in the direction of movement, in proportion to speed, and eases back to 0 when the pointer slows.
-- Drop: over 200 milliseconds scale and shadow return to rest, with a slight overshoot.
-- Everything animates `transform` and `opacity` only, which stay on the compositor.
-- When Windows' `Show animations` setting is off, all three effects are off and the note moves plainly. The setting is read when the window opens and again when Windows reports that it changed.
+- Pick up: over 150 milliseconds, easing out, the paper scales to 1.03 and the shadow goes from rest to lifted.
+- Drag: the paper tilts toward the way it is moving, clockwise when it moves right, in proportion to speed: 3 degrees, the most, at 800 device-independent pixels a second. The tilt follows the speed smoothly, closing about two thirds of any difference in 80 milliseconds, and eases back to 0 once the pointer has been still for 60 milliseconds.
+- Drop: over 200 milliseconds scale and shadow return to rest, and the paper straightens. The slight overshoot is a dip to 0.99 of full size two thirds of the way through, like paper landing on a desk.
+- Lift and settle are animations the compositor runs by itself, built once when the note opens. The tilt is set on the paper's visual once a frame by the app, because it follows the pointer's speed; it is a transform, so it costs the compositor nothing extra. All of it lives in `Window/NoteMotion.cs`.
+- When Windows' animation setting is off (Animation effects in Settings, read through the documented `UISettings.AnimationsEnabled`), all three effects are off and the note moves plainly. They are also off in high contrast, where the note has no shadow to lift. The setting is read when the window opens, each time the note is picked up, and when Windows reports a change, through either `UISettings.AnimationsEnabledChanged` or the `WM_SETTINGCHANGE` message. A change that arrives while the note is held puts it at rest at once.
+- Phase 4 found that Windows announces a change of this setting only when the change is saved to the user profile; a change made in memory only reaches no window. The motion check therefore makes the same announcement itself after its in-memory change. That the Settings app's own switch reaches an open note is for the owner to confirm.
 
 ### 5.6 Explorer preview
 
@@ -348,9 +351,10 @@ Created on the development machine by the build tools, not by the app. The app's
 | Folder | `C:\Program Files\Microsoft Visual Studio\18\Community\` | the `.NET desktop development` workload and the `Windows App SDK C# Templates` component added to the existing installation | the Visual Studio Installer, with the owner's yes to decisions 12 and 13 | before |
 | Folder | `%USERPROFILE%\.dotnet\` | the SDK's first-run marker files and telemetry store | the SDK's first command, on 2026-12-26 | after: the first `dotnet --list-sdks` that confirmed the install created it. Every later `dotnet` command in this project runs with `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` set for that command only |
 | Folder | `%USERPROFILE%\.nuget\packages\` | downloaded packages: `Microsoft.WindowsAppSDK` 2.7.2 and its parts, `WinUIEx` 2.9.3, `Microsoft.Windows.SDK.NET.Ref` 10.0.26100.87, and `MSTest` 4.5.3 with its parts. The folder already existed; new package folders are added inside it | NuGet, at each first restore | before |
-| Registry values | `HKCU\Software\AMD\HKIDs` | one value per run of the note window, named with the process number and `explorernote.exe`, holding the program's path and graphics details | the AMD graphics driver, for every program that draws with DirectX. It keeps a short rolling list: 38 values on 2026-12-26, 36 of them from the Phase 3 checks | after: not foreseen. Left alone, since they are the driver's own records |
+| Registry values | `HKCU\Software\AMD\HKIDs` | one value per run of the note window, named with the process number and `explorernote.exe`, holding the program's path and graphics details | the AMD graphics driver, for every program that draws with DirectX. It keeps a rolling list: 38 values after the Phase 3 checks, 52 naming the app after Phase 4 | after: not foreseen. Left alone, since they are the driver's own records |
 | Registry values | `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache` | `FriendlyAppName` and `ApplicationCompany` for the debug build's `ExplorerNote.exe` | Windows, the first time the debug build was started through the shell. Foreseen for the installed app in the table above | after, for the debug build. Removed together with the app's own entries in Phase 6 |
-| Folders | `C:\ProgramData\Microsoft\Windows\WER\ReportArchive\AppCrash_ExplorerNote.exe_*` | seven crash reports | Windows Error Reporting, when the debug build crashed seven times on 2026-12-26 while Phase 3 was being fixed: three times opening a note, four times closing one | after: not foreseen. Kept, as Windows' own records. Windows Error Reporting may send such reports to Microsoft, depending on this machine's diagnostic data setting |
+| Folders | `C:\ProgramData\Microsoft\Windows\WER\ReportArchive\AppCrash_ExplorerNote.exe_*` | eight crash reports | Windows Error Reporting, when the debug build crashed on 2026-12-26: seven times while Phase 3 was being fixed (three opening a note, four closing one), and once in Phase 4, when the motion check kept moving a note that had closed | after: not foreseen. Kept, as Windows' own records. Windows Error Reporting may send such reports to Microsoft, depending on this machine's diagnostic data setting |
+| System setting | Windows' animation setting (`SPI_SETCLIENTAREAANIMATION`, shown in Settings as Animation effects) | turned off for a few seconds, then back to what it was | `tests/WindowChecks/Run-MotionChecks.ps1`, from Phase 4 on, to check that the note drops its effects when the setting changes while it is open. The change is made without `SPIF_UPDATEINIFILE`, so it lives in memory only and is never written to the user profile; the script restores the earlier value in a `finally` block, and signing out would restore it too. After each change the script sends `WM_SETTINGCHANGE` for this setting to every top-level window, the announcement Windows makes itself when the setting is saved, so open programs read the value again | before |
 | Folder | `%USERPROFILE%\.templateengine\` | `packages\`, empty, and `dotnetcli\11.0.101\`, the SDK's template cache | `packages\` by the SDK during the first build on 2026-12-26, `dotnetcli\` by the one `dotnet new sln` in Phase 2 | after: neither was foreseen. Found by checking the user profile after `dotnet new`. No more `dotnet new` commands are planned; project files are written by hand |
 | File | `%APPDATA%\NuGet\NuGet.Config` | NuGet's default settings, pointing at nuget.org | NuGet, at the first restore | before |
 | Folders | `%LOCALAPPDATA%\NuGet\v3-cache\`, `%LOCALAPPDATA%\NuGet\plugins-cache\` | NuGet's download caches | NuGet, at the first restore | before |
@@ -382,6 +386,10 @@ Uninstall never touches a note. Afterward notes are files with a visible `.xnote
 | Window | Text left alone for the autosave delay is on disk after the process is killed | yes, with a script | |
 | Window | Save into a read-only folder keeps the note open with a reason | yes, with a script | |
 | Window | Esc and a click outside save and close; Alt+Tab does not | | yes |
+| Movement | Lift, tilt both ways, straighten when held still, settle, read from the screen against a white backdrop | yes, with a script | how it feels |
+| Movement | Frames while dragging: 60 a second, at most one over 33.4 milliseconds | yes, with a script | |
+| Movement | The setting turned off while the note is held drops the effects at once; picked up with it off, no effects; back on, effects return | yes, with a script | the Settings app's own switch |
+| Movement | Dragging never closes the note | | yes |
 | Hotkey | Does nothing outside Explorer and the keys reach that program | | yes |
 | Hotkey | Lands in the active tab with two windows and several tabs open | | yes |
 | Hotkey | This PC and a read-only folder create nothing and say why | | yes |
@@ -410,6 +418,15 @@ Problems found and fixed on the way:
 - The window failed to open twice: a color it used was defined where the resize grip could not see it, and subscribing to the newer high contrast notification fails in a desktop app.
 - The cursor started in the title instead of the text, because focus was set before the window's content had loaded.
 - Closing right after the title changed crashed the program: a step queued by the title change ran after the window was gone. Queued steps now do nothing once the note is closing, and the checks now require exit code 0 on every close.
+
+Phase 4 result, 2026-12-26: `tests/WindowChecks/Run-MotionChecks.ps1` starts the debug build with `--motion-check`, which drags its own note along a set path through the same start, move and end calls a real pointer makes, in front of a plain white window, and reads the paper's size, tilt and shadow from the screen. No input is simulated. The last four runs passed 20 of 20. Typical figures: lifted 1.029 of full size, tilt 2.0 to 2.5 degrees each way at about 785 device-independent pixels a second (the motion code had set 2.3 to 2.4), straight again when held still, back to exactly full size and the rest shadow when let go, the lifted shadow not cut off by the 40 pixel margin, and frames 16.5 milliseconds on average. One monitor, at 125 percent, so the two-monitor case did not apply.
+
+What Phase 4 ran into:
+
+- Clicks by someone using the computer closed the note mid-check, which the log showed to be a real click in another program. The check now ignores clicks outside while it runs.
+- An in-memory change of the animation setting reaches no window; see section 5.5.
+- Frame timing depends on what else the computer is doing. In 2 of 11 runs the drag with effects averaged 18 and 24 milliseconds a frame; the other runs averaged 16.5.
+- TODO: two misses in 11 runs whose cause is not known. Once, the first drag of a run showed no lift or tilt on the screen, although the note had read the setting as on, had lifted, and had set a tilt. Once, after the setting came back on, the paper read 1.28 times its size, about the width of the whole window, for the last two measurements. Neither happened again in the next four runs, which passed 20 of 20. The captures saved during the first miss showed the note drawn at rest, centered, while it was being moved. Phase 6 runs the motion check again, and the owner's hand check of a real drag covers it too.
 
 ## 8. Risks
 
@@ -442,7 +459,7 @@ Outcome after Phase 1, by risk number:
 | 1 Small experiments | Tools installed, `git init` done with a `.gitignore` that re-includes what the global excludes hide. Every experiment in section 8 has a written result in section 11. Every registry entry and scratch file the experiments made is removed |
 | 2 Note files | `ExplorerNote.Core` builds and every test in section 7 marked `runs by itself` under Names and Files passes. Done 2026-12-26: 109 of 109 |
 | 3 Sticky note window | The window shows the note in the chosen look, saves on the autosave delay, click outside and Esc, renames from the title, refuses to maximize by every route, and reports failed saves. Done 2026-12-26 for everything a script can check: 26 of 26 window checks pass. The keyboard and mouse routes wait for the owner |
-| 4 Movement | Lift, tilt and settle measured as smooth, all off when Windows animations are off, and dragging never closes |
+| 4 Movement | Lift, tilt and settle measured as smooth, all off when Windows animations are off, and dragging never closes. Done 2026-12-26 for everything a script can check: 20 of 20 motion checks pass, with two unexplained misses noted in section 7. How a real drag feels, and that it never closes the note, wait for the owner |
 | 5 Hotkey and Explorer | The file type is registered for development, the hotkey creates a note in the active tab and starts rename mode, the prefix returns, and every row of the places table behaves as written |
 | 6 Install, uninstall, tests | `--install` and `--uninstall` leave matching registry exports, notes survive uninstall, every test in section 7 is run, and `README.md` exists |
 | 7 PowerToys instructions | `docs/POWERTOYS-SUBMISSION.md` exists, is ignored by git, and every unknown in it is a visible `TODO:` |
