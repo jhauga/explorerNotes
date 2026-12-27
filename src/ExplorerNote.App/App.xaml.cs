@@ -3,48 +3,95 @@ using Microsoft.UI.Xaml;
 
 namespace ExplorerNote.App;
 
-/// <summary>Opens the note named on the command line and ends when its window closes.</summary>
+/// <summary>
+/// Starts the app. With a note's path, opens that note. With no arguments or --background, runs in the background
+/// with its hotkey and tray icon. --new-note acts like the hotkey in the File Explorer window used last. --quit ends
+/// the copy that is running. --register and --unregister add and remove the note file type for the current user.
+/// Only one copy runs per user: a second one passes its command to the first and ends.
+/// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "The app's life is the process's, and Stop releases the host and the single-copy lock before it ends.")]
 public partial class App : Application
 {
-    private NoteWindow? _window;
+    private SingleInstance? _instance;
+    private NoteHost? _host;
 
     public App()
     {
         InitializeComponent();
+        DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
         UnhandledException += (_, e) => LogCrash(e.Exception);
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        string[] commandLine = Environment.GetCommandLineArgs();
-        if (commandLine.Length < 2)
-        {
-            Exit();
-            return;
-        }
-
+        string[] commandLine = Environment.GetCommandLineArgs()[1..];
+        string exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "ExplorerNote.exe");
         try
         {
 #if DEBUG
             // Debug builds only: ExplorerNote.exe --motion-check <output folder> <note>, used by
-            // tests/WindowChecks/Run-MotionChecks.ps1.
-            if (commandLine.Length == 4 && commandLine[1] == "--motion-check")
+            // tests/WindowChecks/Run-MotionChecks.ps1. It runs on its own, outside the one-copy rule.
+            if (commandLine.Length == 3 && commandLine[0] == "--motion-check")
             {
-                _window = new NoteWindow(commandLine[3], NoteName.DefaultPrefix);
-                _window.Closed += (_, _) => Exit();
-                _window.Open();
-                _ = new MotionCheck(_window, commandLine[2]).RunAsync();
+                var window = new NoteWindow(commandLine[2], NoteName.DefaultPrefix);
+                window.Closed += (_, _) => Exit();
+                window.Open();
+                _ = new MotionCheck(window, commandLine[1]).RunAsync();
                 return;
             }
 #endif
-            _window = new NoteWindow(commandLine[1], NoteName.DefaultPrefix);
-            _window.Closed += (_, _) => Exit();
-            _window.Open();
+            string? command = commandLine switch
+            {
+                ["--register"] => Register(exe),
+                ["--unregister"] => Unregister(exe),
+                [] or ["--background"] => string.Empty,
+                ["--new-note"] => "new-note",
+                ["--quit"] => "quit",
+                [string path] when !path.StartsWith("--", StringComparison.Ordinal) => "open\t" + Path.GetFullPath(path),
+                _ => null,
+            };
+
+            _instance = command is null ? null : SingleInstance.Claim(command);
+            if (_instance is null || command == "quit")
+            {
+                // Handed to the copy already running, nothing to start, or nothing running to quit.
+                Stop();
+                return;
+            }
+
+            var queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            _host = new NoteHost(queue, new JsonSettingsStore(queue), Stop);
+            _instance.Listen(queue, _host.Handle);
+            _host.Handle(command!);
         }
         catch (Exception ex) when (LogCrash(ex))
         {
             // Never reached: LogCrash returns false, so the error still ends the program.
         }
+    }
+
+    private static string? Register(string exe)
+    {
+        new FileTypeRegistrar().Register(exe, Path.Combine(AppContext.BaseDirectory, "note.ico"));
+        return null;
+    }
+
+    private static string? Unregister(string exe)
+    {
+        new FileTypeRegistrar().Unregister(exe);
+        return null;
+    }
+
+    private void Stop()
+    {
+        _host?.Dispose();
+        _host = null;
+        _instance?.Dispose();
+        _instance = null;
+        Exit();
     }
 
     // In debug builds, writes the full error to crash.log beside the program, in the build output folder.

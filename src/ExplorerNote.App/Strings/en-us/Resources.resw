@@ -39,4 +39,72 @@
     <value>Title not changed. {0}</value>
     <comment>{0} is the reason, a full sentence.</comment>
   </data>
+  <data name="AppName" xml:space="preserve">
+    <value>Explorer Note</value>
+    <comment>The app's name, shown in the tray icon's tooltip and as the title of its notifications.</comment>
+  </data>
+  <data name="FileTypeName" xml:space="preserve">
+    <value>Explorer Note</value>
+    <comment>The file type's name, shown in File Explorer's Type column and its New menu.</comment>
+  </data>
+  <data name="MenuNewNote" xml:space="preserve">
+    <value>New note here</value>
+    <comment>Tray menu: creates a note in the File Explorer window used last.</comment>
+  </data>
+  <data name="MenuOpenSettings" xml:space="preserve">
+    <value>Open settings file</value>
+  </data>
+  <data name="MenuAbout" xml:space="preserve">
+    <value>About</value>
+  </data>
+  <data name="MenuQuit" xml:space="preserve">
+    <value>Quit</value>
+  </data>
+  <data name="AboutText" xml:space="preserve">
+    <value>Explorer Note {0}
+
+Sticky notes in File Explorer. In a folder, press {1} to add a note, then type its title.</value>
+    <comment>{0} is the version number, {1} the key combination from the settings, such as Ctrl+Shift+Alt+N.</comment>
+  </data>
+  <data name="NoticeOpenFolderFirst" xml:space="preserve">
+    <value>Open a folder first. A note can go in a folder on a drive or a network share, but not in places like This PC or search results.</value>
+  </data>
+  <data name="NoticeZipFolder" xml:space="preserve">
+    <value>Zip folders cannot hold a note. Open a normal folder to add one.</value>
+  </data>
+  <data name="NoticeNotCreated" xml:space="preserve">
+    <value>No note was added. {0}</value>
+    <comment>{0} is the reason, a full sentence.</comment>
+  </data>
+  <data name="NoticeRenameNotStarted" xml:space="preserve">
+    <value>The note is in the folder. Select it and press F2 to give it a title.</value>
+  </data>
+  <data name="NoticeHotkeyTaken" xml:space="preserve">
+    <value>Another program uses {0}. Choose another key combination in the settings file.</value>
+    <comment>{0} is the key combination, such as Ctrl+Shift+Alt+N.</comment>
+  </data>
+  <data name="SettingPrefixInvalid" xml:space="preserve">
+    <value>The prefix in the settings file holds a character Windows does not allow in names, or is longer than 16 characters, so # is used.</value>
+  </data>
+  <data name="SettingHotkeyInvalid" xml:space="preserve">
+    <value>The hotkey in the settings file is not a key combination the app understands, so Ctrl+Shift+Alt+N is used.</value>
+  </data>
+  <data name="SettingsUnreadable" xml:space="preserve">
+    <value>The settings file could not be read, so the defaults are used. {0}</value>
+    <comment>{0} is the system's own message.</comment>
+  </data>
+  <data name="NoteFileGone" xml:space="preserve">
+    <value>The note's file was deleted or moved. Your text is still here, and saving puts it back.</value>
+  </data>
+  <data name="ConflictSuffix" xml:space="preserve">
+    <value>(conflict)</value>
+    <comment>Added to a note's title to name the copy that keeps another program's version.</comment>
+  </data>
+  <data name="NoteConflict" xml:space="preserve">
+    <value>Another program changed this note while you were editing it. Your text is saved here, and theirs is in "{0}".</value>
+    <comment>{0} is the title of the copy.</comment>
+  </data>
+  <data name="NoteConflictNotKept" xml:space="preserve">
+    <value>Another program changed this note while you were editing it. Your text is saved here; their version could not be kept.</value>
+  </data>
 </root>

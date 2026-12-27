@@ -7,12 +7,17 @@
 # Writes result.md and note-window.png beside this script. Scratch notes go in scratch\, removed at the end.
 
 $ErrorActionPreference = 'Stop'
+# Debug builds started from here ignore clicks outside their notes, so someone using the computer meanwhile
+# does not close them. A real click outside is on the owner's list of hand checks.
+$env:EXPLORERNOTE_CHECKS = '1'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $exe = Join-Path $repo 'src\ExplorerNote.App\bin\Debug\net11.0-windows10.0.26100.0\win-x64\ExplorerNote.exe'
 if (-not (Test-Path $exe)) { throw "Build ExplorerNote.slnx first: $exe is missing" }
 $scratch = Join-Path $PSScriptRoot 'scratch'
 if (Test-Path $scratch) { Remove-Item $scratch -Recurse -Force }
 New-Item -ItemType Directory $scratch | Out-Null
+# The app keeps running in the background after its note closes. Start from none running.
+Start-Process $exe -ArgumentList '--quit' -NoNewWindow -Wait
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type -TypeDefinition @'
@@ -81,6 +86,17 @@ function Find-Part($note, [string]$id) {
 function Get-Text($element) { $element.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
 function Set-Text($element, [string]$text) { $element.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($text) }
 function Close-Note($note) { $note.Window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }
+
+# Waits for the note's window to close, then ends the app, which stays in the background for the hotkey, with --quit.
+# True when the window closed and the app then ended with exit code 0.
+function Stop-Cleanly($note) {
+    $condition = New-Object $Cond ($Auto::ProcessIdProperty, $note.Process.Id)
+    $deadline = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $deadline -and $Auto::RootElement.FindFirst($Tree::Children, $condition)) { Start-Sleep -Milliseconds 100 }
+    $closed = -not $Auto::RootElement.FindFirst($Tree::Children, $condition)
+    Start-Process $exe -ArgumentList '--quit' -NoNewWindow -Wait
+    $closed -and $note.Process.WaitForExit(5000) -and $note.Process.ExitCode -eq 0
+}
 
 function Get-Rect([IntPtr]$hwnd) {
     $r = New-Object NoteCheckNative+RECT
@@ -208,12 +224,12 @@ try {
     Add-Result 'Read-only folder' 'The note on disk is unchanged' ((Read-Note $locked) -eq 'Before') ("'" + (Read-Note $locked) + "'")
     Close-Note $note
     Start-Sleep -Milliseconds 1200
-    Add-Result 'Read-only folder' 'Closing is refused while the text cannot be saved' (-not $note.Process.HasExited) ''
+    Add-Result 'Read-only folder' 'Closing is refused while the text cannot be saved' ($null -ne $Auto::RootElement.FindFirst($Tree::Children, (New-Object $Cond ($Auto::ProcessIdProperty, $note.Process.Id)))) ''
     $acl.RemoveAccessRule($deny) | Out-Null
     Set-Acl $lockedFolder $acl
     Close-Note $note
-    $exited = $note.Process.WaitForExit(5000)
-    Add-Result 'Read-only folder' 'Once the folder can be written again, closing saves and ends cleanly' ($exited -and $note.Process.ExitCode -eq 0 -and (Read-Note $locked) -eq 'After') ("exit code $($note.Process.ExitCode), '" + (Read-Note $locked) + "'")
+    $clean = Stop-Cleanly $note
+    Add-Result 'Read-only folder' 'Once the folder can be written again, closing saves, and the app then ends cleanly' ($clean -and (Read-Note $locked) -eq 'After') ("exit code $($note.Process.ExitCode), '" + (Read-Note $locked) + "'")
 }
 finally {
     $acl = Get-Acl $lockedFolder
@@ -246,11 +262,11 @@ try {
     Add-Result 'Rename' 'Both files are untouched' ((Read-Note $renamed) -eq 'Milk' -and (Read-Note $shopping) -eq 'Shoes') ((Get-ChildItem $renameFolder -Name) -join ' | ')
     Close-Note $note
     Start-Sleep -Milliseconds 1200
-    Add-Result 'Rename' 'Closing is refused while the title cannot be applied' (-not $note.Process.HasExited) ''
+    Add-Result 'Rename' 'Closing is refused while the title cannot be applied' ($null -ne $Auto::RootElement.FindFirst($Tree::Children, (New-Object $Cond ($Auto::ProcessIdProperty, $note.Process.Id)))) ''
     Set-Text $title 'NOTE - text'
     Close-Note $note
-    $exited = $note.Process.WaitForExit(5000)
-    Add-Result 'Rename' 'With the title put back, closing ends the note cleanly' ($exited -and $note.Process.ExitCode -eq 0) "exit code $($note.Process.ExitCode)"
+    $clean = Stop-Cleanly $note
+    Add-Result 'Rename' 'With the title put back, the note closes, and the app then ends cleanly' $clean "exit code $($note.Process.ExitCode)"
 }
 finally { Stop-Note $note }
 

@@ -25,4 +25,9 @@
     <ProjectReference Include="..\ExplorerNote.Core\ExplorerNote.Core.csproj" />
   </ItemGroup>
 
+  <!-- The file type's and the tray's icon, drawn by assets/Make-Icon.ps1, beside the program. -->
+  <ItemGroup>
+    <Content Include="..\..\assets\note.ico" Link="note.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

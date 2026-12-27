@@ -56,8 +56,13 @@ public sealed partial class NoteWindow : WindowEx
     private NoteContentIssue _issue;
     private bool _readOnly;
     private string _warning = string.Empty;
+    private string _notice = string.Empty;
     private string _failure = string.Empty;
+    private string _diskText = string.Empty;
     private bool _closing;
+    private FileSystemWatcher? _watcher;
+    private DispatcherQueueTimer? _outsideCheck;
+    private string? _renamedTo;
 
     private double _scale = 1;
     private double _paperWidth = PaperDip;
@@ -96,6 +101,13 @@ public sealed partial class NoteWindow : WindowEx
             DebugLog.Write("close: click outside");
             TryClose();
         };
+#if DEBUG
+        // The check scripts set this, so that someone using the computer while they run does not close their notes.
+        if (Environment.GetEnvironmentVariable("EXPLORERNOTE_CHECKS") == "1")
+        {
+            _clickOutside.Dispose();
+        }
+#endif
 
         Compositor compositor = ElementCompositionPreview.GetElementVisual(ShadowHost).Compositor;
         _shadow = compositor.CreateDropShadow();
@@ -141,6 +153,34 @@ public sealed partial class NoteWindow : WindowEx
         Grip.PointerCaptureLost += (_, _) => _resizing = false;
 
         Load();
+        WatchFolder();
+    }
+
+    /// <summary>The note's file, which changes when the note is renamed here or elsewhere.</summary>
+    internal string CurrentPath => _path;
+
+    /// <summary>Brings the note's window to the front.</summary>
+    internal void BringForward()
+    {
+        Activate();
+        _ = NativeMethods.SetForegroundWindow(_hwnd);
+    }
+
+    /// <summary>Saves and closes. False, with the note left open and the reason shown, when the text cannot be saved.</summary>
+    internal bool CloseIfSaved()
+    {
+        if (_closing)
+        {
+            return true;
+        }
+
+        if (!SaveAll())
+        {
+            return false;
+        }
+
+        CloseNow();
+        return true;
     }
 
     /// <summary>Shows the note centered on the mouse pointer, fully on that monitor, with the cursor in its text.</summary>
@@ -268,6 +308,7 @@ public sealed partial class NoteWindow : WindowEx
         }
 
         _savedText = BodyBox.Text;
+        _diskText = read.Succeeded ? read.Value!.Text : string.Empty;
         ShowStatus();
     }
 
@@ -298,6 +339,8 @@ public sealed partial class NoteWindow : WindowEx
         }
 
         _savedText = text;
+        _diskText = new System.Text.UTF8Encoding(false).GetString(NoteFile.Encode(text));
+        _notice = string.Empty;
         if (_issue == NoteContentIssue.NotUtf8)
         {
             _issue = NoteContentIssue.None;
@@ -365,6 +408,8 @@ public sealed partial class NoteWindow : WindowEx
     private void StopEverything()
     {
         _closing = true;
+        _watcher?.Dispose();
+        _outsideCheck?.Stop();
         CompositionTarget.Rendering -= OnDragFrame;
         _uiSettings.AnimationsEnabledChanged -= OnAnimationsEnabledChanged;
         _autosave.Stop();
@@ -400,7 +445,7 @@ public sealed partial class NoteWindow : WindowEx
 
     private void ShowStatus()
     {
-        string message = _failure.Length > 0 ? _failure : _warning;
+        string message = _failure.Length > 0 ? _failure : _notice.Length > 0 ? _notice : _warning;
         StatusText.Text = message;
         StatusPanel.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CopyAndCloseButton.Visibility = _failure.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -415,23 +460,120 @@ public sealed partial class NoteWindow : WindowEx
         CloseNow();
     }
 
-    private unsafe void OnOpenInEditorClick(object sender, RoutedEventArgs e)
+    // Opens the file with whatever program opens .txt files, rather than with this app.
+    private void OnOpenInEditorClick(object sender, RoutedEventArgs e) => Launcher.OpenAsText(_path, _hwnd);
+
+    /// <summary>
+    /// Watches the note's folder for changes made by other programs. Several events arrive for one change, and a
+    /// save by this note causes some too, so they are gathered for a quarter of a second and the file is then checked
+    /// as it is.
+    /// </summary>
+    private void WatchFolder()
     {
-        // Opens the file with whatever program opens .txt files, rather than with this app.
-        fixed (char* verb = "open", file = _path, textClass = ".txt")
+        string? folder = Path.GetDirectoryName(_path);
+        if (folder is null || !Directory.Exists(folder))
         {
-            var info = new NativeMethods.ShellExecuteInfo
-            {
-                Size = sizeof(NativeMethods.ShellExecuteInfo),
-                Mask = NativeMethods.SeeMaskClassName,
-                Hwnd = _hwnd,
-                Verb = verb,
-                File = file,
-                Class = textClass,
-                Show = NativeMethods.SwShowNormal,
-            };
-            _ = NativeMethods.ShellExecuteExW(ref info);
+            return;
         }
+
+        _outsideCheck = DispatcherQueue.CreateTimer();
+        _outsideCheck.Interval = TimeSpan.FromMilliseconds(250);
+        _outsideCheck.IsRepeating = false;
+        _outsideCheck.Tick += (_, _) => CheckOutsideChange();
+        _watcher = new FileSystemWatcher(folder)
+        {
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
+            EnableRaisingEvents = true,
+        };
+        _watcher.Changed += (_, e) => DispatcherQueue.TryEnqueue(() => OnFolderEvent(e.FullPath, null));
+        _watcher.Created += (_, e) => DispatcherQueue.TryEnqueue(() => OnFolderEvent(e.FullPath, null));
+        _watcher.Deleted += (_, e) => DispatcherQueue.TryEnqueue(() => OnFolderEvent(e.FullPath, null));
+        _watcher.Renamed += (_, e) => DispatcherQueue.TryEnqueue(() => OnFolderEvent(e.OldFullPath, e.FullPath));
+    }
+
+    private void OnFolderEvent(string path, string? renamedTo)
+    {
+        if (_closing || !string.Equals(path, _path, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (renamedTo is not null)
+        {
+            _renamedTo = renamedTo;
+        }
+
+        _outsideCheck?.Stop();
+        _outsideCheck?.Start();
+    }
+
+    /// <summary>
+    /// Renamed elsewhere: follows the new name. Deleted or moved away: keeps the text and says the next save creates
+    /// the file again. Changed by another program: reloads when there are no unsaved edits; otherwise keeps both, by
+    /// saving the edits and writing the other version beside the note as a conflict copy.
+    /// </summary>
+    private void CheckOutsideChange()
+    {
+        string? renamedTo = _renamedTo;
+        _renamedTo = null;
+        if (_closing)
+        {
+            return;
+        }
+
+        if (!File.Exists(_path))
+        {
+            if (renamedTo is not null && File.Exists(renamedTo) && NoteName.IsNoteFile(renamedTo))
+            {
+                FollowRename(renamedTo);
+            }
+            else
+            {
+                _notice = AppStrings.NoteFileGone;
+                ShowStatus();
+            }
+
+            return;
+        }
+
+        NoteResult<NoteContent> read = NoteFile.Read(_path);
+        if (!read.Succeeded || read.Value!.Issue != NoteContentIssue.None || read.Value.Text == _diskText)
+        {
+            return;
+        }
+
+        string theirs = read.Value.Text;
+        if (BodyBox.Text == _savedText)
+        {
+            _diskText = theirs;
+            BodyBox.Text = theirs;
+            _savedText = BodyBox.Text;
+            DebugLog.Write("reloaded after an outside change");
+            return;
+        }
+
+        // Both changed. The edits here win the note's name; the other version is kept beside it. The note is saved
+        // first, since a save clears the last notice, and the notice then says where the other version went.
+        _diskText = theirs;
+        NoteResult<string> copy = NoteFile.Create(Path.GetDirectoryName(_path)!, _savedTitle + " " + AppStrings.ConflictSuffix, _prefix);
+        bool kept = copy.Succeeded && NoteFile.Save(copy.Value!, theirs).Succeeded;
+        SaveBody();
+        _notice = kept ? AppStrings.NoteConflict(NoteName.TitleFromFileName(copy.Value!, _prefix)) : AppStrings.NoteConflictNotKept;
+        ShowStatus();
+    }
+
+    private void FollowRename(string newPath)
+    {
+        string oldTitle = _savedTitle;
+        _path = newPath;
+        _savedTitle = NoteName.TitleFromFileName(_path, _prefix);
+        Title = _savedTitle;
+        if (TitleBox.Text == oldTitle)
+        {
+            TitleBox.Text = _savedTitle;
+        }
+
+        DebugLog.Write($"followed a rename to {Path.GetFileName(newPath)}");
     }
 
     private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)

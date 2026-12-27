@@ -111,6 +111,7 @@ ExplorerNote/
   Directory.Build.props              target framework and warning settings, copied from PowerToys
   assets/
     note.ico                         the file type icon, several sizes in one file
+    Make-Icon.ps1                    draws note.ico
   src/
     ExplorerNote.Core/               note logic only: no window, no hotkey, no registry
       NoteName.cs                    title to file name and back, prefix rules, forbidden characters
@@ -119,7 +120,10 @@ ExplorerNote/
       Result.cs                      a success or a human-readable failure reason
       Strings.resx, Strings.cs       the failure reasons people read, in a resource file
     ExplorerNote.App/                the WinUI 3 app
-      Program.cs                     single instance, command line, hands a file to the running copy
+      App.xaml.cs                    the command line
+      SingleInstance.cs              one copy per user: a named mutex and a named pipe
+      NoteHost.cs                    the background app: hotkey, tray, settings, the one open note
+      Launcher.cs                    opens a file with the .txt program
       Window/                        the sticky note window, its click-outside watcher, its movement (NoteMotion), and a
                                      debug-only motion check
       Shell/                         talks to Explorer: active tab, create and rename
@@ -131,8 +135,8 @@ ExplorerNote/
   tests/
     ExplorerNote.Core.Tests/         automated tests for the Core library
     ExplorerNote.Core.FakeWriter/    a helper the tests end partway through a save
-    WindowChecks/                    scripts that drive the real note window: Run-WindowChecks.ps1 and Run-MotionChecks.ps1,
-                                     with their latest result.md and motion-result.md
+    WindowChecks/                    scripts that drive the real app: Run-WindowChecks.ps1, Run-MotionChecks.ps1 and
+                                     Run-ExplorerChecks.ps1, with their latest results
   experiments/                       throwaway code from Phase 1, one folder each
   docs/
 ```
@@ -231,10 +235,10 @@ The note stays in the taskbar and in Alt+Tab, labeled with its title, so a note 
 
 The Phase 3 checks in `tests/WindowChecks/Run-WindowChecks.ps1` send each of these requests to the window and find its size unchanged. The keys themselves (Win+Up, Win+Left, Win+Right, Win+Z) and a real drag to the screen edges are for the owner to try, listed at the end of that script's `result.md`.
 
-**Outside changes** while the note is open, caught by a file watcher on the folder. Built in Phase 5, with the rest of the File Explorer integration, because a rename in Explorer is the most common outside change:
+**Outside changes** while the note is open, caught by a file watcher on the folder, built in Phase 5. Several events arrive for one change, and the note's own saves cause some too, so events are gathered for a quarter of a second and the file is then compared with what the note last read or wrote:
 
-- Renamed or moved: the window follows the new name and updates its title.
-- Deleted: the window keeps its text. The next save recreates the file, and a one-line message says so.
+- Renamed in the same folder: the window follows the new name and updates its title.
+- Deleted, or moved to another folder, which a watcher on one folder cannot tell apart from a delete: the window keeps its text and says so in one line. The next save recreates the file where it was.
 - Changed by another program: if the window has no unsaved edits, it reloads. If it does, it keeps the user's text, saves it, and writes the other version beside it as `<title> (conflict).xnote`, so neither text is lost.
 
 **Already open**: double-clicking a note that is already open brings its window forward. Built in Phase 5, with the background process that receives the second double-click. In Phase 3 each opened note is its own process.
@@ -265,11 +269,13 @@ The Phase 3 checks in `tests/WindowChecks/Run-WindowChecks.ps1` send each of the
 
 ### 5.7 Hotkey
 
-- The hotkey is registered with Windows only while an Explorer window is the active window, and unregistered the moment another program becomes active. A documented foreground-change notification drives the switch. Outside Explorer the keys reach whatever program is active, untouched.
+- The hotkey is registered with Windows' `RegisterHotKey` only while a File Explorer window (class `CabinetWClass`) or the desktop (`Progman` or `WorkerW`), owned by `explorer.exe`, is the active window, and released the moment anything else becomes active. Windows' documented foreground event (`SetWinEventHook` with `EVENT_SYSTEM_FOREGROUND`) drives the switch. Outside File Explorer the keys reach whatever program is active, untouched. If another program already holds the combination, a notification says so once.
+- `ExplorerNote.exe --new-note` does what the hotkey does, in the File Explorer window that is active or was active last. The tray menu's `New note here` does the same.
 - Default Ctrl+Shift+Alt+N, read from settings.
 - Where the new note goes: the app lists Explorer's open folder views through the documented `ShellWindows` object and keeps the entries whose window is the active window. On Windows 11 one window holds several tabs and each tab is its own entry in that list. The active tab is the entry whose tab window (class `ShellTabWindowClass`) comes first in Z order among the window's children. Experiment A confirmed this on every switch and showed that visibility flags do not tell tabs apart, since every tab reports as visible. The folder path comes from that entry's view.
 - Rename mode: after creating the file, the app asks the same view to select the new item and put it in edit mode, through the view's documented select-item call with the edit flag. The view lists a new file about one second after it is created (experiment A measured 0.4 to 1.1 seconds), so the app asks every 50 milliseconds for up to three seconds. Edit mode opens even when the Explorer window is not in front.
 - Second way, confirmed in experiment A: Windows' own `New` menu handler, initialized on the folder and given the active view as its site, creates the file and starts the rename by itself. The hotkey does not use it, because the file it creates has a fixed name with no prefix. It is what runs when the user clicks `New > Explorer Note` with the mouse, and Windows handles that rename alone.
+- A note made through `New > Explorer Note` gets Windows' own name, `New Explorer Note`, and Windows runs its rename without telling the app, so such a note has no prefix unless the user types one.
 - Detecting the end of the rename: a file watcher on the folder. A rename event with the new name means finished; the app then adds the prefix if the new name lacks it. The rename box closing with no rename event means cancelled or unchanged; experiment A saw no event for Esc and none for Enter with the name untouched. No event within 60 seconds also counts as cancelled. In both cases the file keeps its placeholder name, which already has the prefix. If adding the prefix would collide with an existing file, the app appends ` (2)` and so on; experiment A produced exactly this case by typing a title twice.
 
 Where notes can and cannot be created:
@@ -279,17 +285,18 @@ Where notes can and cannot be created:
 | A normal folder | Note created, rename started |
 | The desktop | Treated as a folder: the note lands on the desktop. The desktop view is found through `ShellWindows.FindWindowSW` with the desktop flag and reports the desktop folder as a normal path (experiment A) |
 | This PC, Home, Recycle Bin, a library root, search results | Not a real folder. The view reports a GUID path and `IsFileSystem` false, which is the test (experiment A saw this for This PC and the Recycle Bin). A small notification near the tray says `Open a folder first` |
-| A zip folder | Explorer shows it as a folder but files cannot be created in place. Same notification, with `Zip folders are read-only` |
+| A zip folder | Explorer shows it as a folder but files cannot be created in place. Phase 5 found that a zip folder reports itself as part of the file system, with the zip file's own path, so the test is that the path is a file, not a folder. Notification: `Zip folders cannot hold a note` |
 | A network share, a OneDrive folder | Treated as a folder. OneDrive syncs the file like any other |
-| A read-only folder | Creation fails. Notification: `This folder cannot be written to` |
+| A read-only folder | Creation fails. Notification: `No note was added.` and the reason, `Windows does not allow writing to this note or its folder.` |
 | Open and Save dialogs of other programs | They are not Explorer windows, so the hotkey is not registered there and the keys reach the dialog |
 
 ### 5.8 The app
 
-- One background process. It is started by Windows at sign-in, as the owner chose in question 9, or by double-clicking a note. A second copy started for a file hands the path to the first through a named pipe and exits.
-- The tray icon menu holds `New note here` (acts like the hotkey), `Open settings file`, `About`, `Quit`.
-- Settings: `%LOCALAPPDATA%\ExplorerNote\settings.json`, created with defaults on first run. Fields: `prefix`, `hotkey`, `startWithWindows`, `paper` (the color choice). Edited by hand in the first version. PowerToys stores module settings as JSON under `%LOCALAPPDATA%\Microsoft\PowerToys\<module>\settings.json`, so the shape carries over.
-- Logs: `%LOCALAPPDATA%\ExplorerNote\logs\`, one file per day, kept for seven days.
+- One background process per user. It is started by Windows at sign-in, as the owner chose in question 9, or by double-clicking a note, and keeps running after its note closes so the hotkey keeps working, until `Quit`. The first copy holds a named mutex and listens on a named pipe that only the same user can open (`PipeOptions.CurrentUserOnly`). A second copy, such as the one Windows starts for a double-clicked note, passes its command through the pipe, lets the first copy bring the note to the front with `AllowSetForegroundWindow`, and ends.
+- Command line: a note's path opens it; no arguments or `--background` runs in the background; `--new-note` acts like the hotkey; `--quit` ends the running copy; `--register` and `--unregister` add and remove the file type for development (section 6); `--install` and `--uninstall` come in Phase 6.
+- The tray icon menu holds `New note here` (acts like the hotkey), `Open settings file` (opens it with whatever program opens `.txt` files), `About`, `Quit`. The tray icon is put back if File Explorer restarts.
+- Settings: `%LOCALAPPDATA%\ExplorerNote\settings.json`, created with defaults on first run and read again whenever it changes. Fields: `prefix`, `hotkey`, `startWithWindows`. The paper color is the owner's choice from question 3 and has no setting in the first version. A field that cannot be used, such as a prefix with a character Windows refuses or an unknown key combination, falls back to its default with a notification. PowerToys stores module settings as JSON under `%LOCALAPPDATA%\Microsoft\PowerToys\<module>\settings.json`, so the shape carries over.
+- Logs: not built. Debug builds write `debug.log` and `crash.log` beside the program, in the build output folder. TODO: decide in Phase 6 whether release builds keep a log in `%LOCALAPPDATA%\ExplorerNote\logs\`.
 
 ### 5.9 The move to PowerToys later
 
@@ -323,6 +330,8 @@ Everything created outside this repository is listed here before it is created. 
 | Registry values | `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache` | entries naming `ExplorerNote.exe` | Windows itself | `--uninstall` removes values that name the app |
 | Registry key | `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs\.xnote` | recent notes | Windows itself | `--uninstall` deletes the key |
 | Registry value | `HKCU\Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts` | `ExplorerNote.Note_.xnote`, which records that Windows showed or suppressed its new-app notice for the type | Windows itself, when the type is first used (seen in experiment B) | `--uninstall` removes the value |
+| Registry key | `HKCU\Control Panel\NotifyIconSettings\<number>` | `ExecutablePath`, `UID`, `InitialTooltip`, `IconSnapshot` for the tray icon; the number is Windows' own | Windows itself, the first time the app shows its tray icon (seen for 26 other programs on this machine on 2026-12-27, and for the debug build in Phase 5) | `--uninstall` deletes the subkey whose `ExecutablePath` is the app |
+| Registry key | `HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\<name>` | per-program notification settings | Windows itself, possibly, the first time the tray icon shows a notification. Phase 5's checks showed notifications and Windows added no such key, so this row stays only as a watch item | `--uninstall` deletes it if it names the app |
 | Global git excludes | `%USERPROFILE%\.gitignore_global` | one line, `*.xnote`, as the owner chose in question 5 | by hand, in Phase 1, after telling the owner which line is added | by hand |
 
 ### Experiment entries, Phase 1
@@ -359,6 +368,10 @@ Created on the development machine by the build tools, not by the app. The app's
 | File | `%APPDATA%\NuGet\NuGet.Config` | NuGet's default settings, pointing at nuget.org | NuGet, at the first restore | before |
 | Folders | `%LOCALAPPDATA%\NuGet\v3-cache\`, `%LOCALAPPDATA%\NuGet\plugins-cache\` | NuGet's download caches | NuGet, at the first restore | before |
 
+### Development registration, Phase 5
+
+`ExplorerNote.exe --register`, run from the debug build in Phase 5, writes the same `.xnote` and `ExplorerNote.Note` keys as the install rows above, with `<app path>` being the debug build's folder in this repository and the icon `note.ico` beside it. It writes no `Run` value and no `Uninstall` key; those come with `--install` in Phase 6. `ExplorerNote.exe --unregister` removes the keys again, with every entry Windows added for the type. The registration stays in place after Phase 5 so the owner can try notes by hand. Running the app also creates `%LOCALAPPDATA%\ExplorerNote\settings.json` from the second row of the table above.
+
 After install and after uninstall the app calls the documented association-changed notification, so icons and the Type column refresh without restarting Explorer.
 
 Uninstall never touches a note. Afterward notes are files with a visible `.xnote` extension and a blank icon. Double-clicking one asks which program to open it with; Notepad reads it as plain text. The README says so.
@@ -390,6 +403,13 @@ Uninstall never touches a note. Afterward notes are files with a visible `.xnote
 | Movement | Frames while dragging: 60 a second, at most one over 33.4 milliseconds | yes, with a script | |
 | Movement | The setting turned off while the note is held drops the effects at once; picked up with it off, no effects; back on, effects return | yes, with a script | the Settings app's own switch |
 | Movement | Dragging never closes the note | | yes |
+| Explorer | The file type registers under HKEY_CURRENT_USER and a double-click opens the note in the running app | yes, with a script | |
+| Explorer | One note at a time: the same note comes forward, another one closes the first after saving | yes, with a script | |
+| Explorer | Renamed, changed or deleted by another program while open | yes, with a script | |
+| Explorer | The hotkey is held only while File Explorer is active | yes, with a script, by trying to register the same keys | pressing the keys |
+| Explorer | A new note lands in the active tab of the active window and opens its name; the prefix returns after a rename | yes, with a script | |
+| Explorer | A read-only folder, This PC and a zip folder create nothing and say why | yes, with a script | the notification itself |
+| Explorer | The desktop, a network share, a OneDrive folder, the Open and Save dialogs of other programs | | yes |
 | Hotkey | Does nothing outside Explorer and the keys reach that program | | yes |
 | Hotkey | Lands in the active tab with two windows and several tabs open | | yes |
 | Hotkey | This PC and a read-only folder create nothing and say why | | yes |
@@ -418,6 +438,14 @@ Problems found and fixed on the way:
 - The window failed to open twice: a color it used was defined where the resize grip could not see it, and subscribing to the newer high contrast notification fails in a desktop app.
 - The cursor started in the title instead of the text, because focus was set before the window's content had loaded.
 - Closing right after the title changed crashed the program: a step queued by the title change ran after the window was gone. Queued steps now do nothing once the note is closing, and the checks now require exit code 0 on every close.
+
+Phase 5 result, 2026-12-27: `tests/WindowChecks/Run-ExplorerChecks.ps1` runs the app in the background and checks it with File Explorer, without simulated keys or mouse input. A double-click is the shell's open command for the file, which is what a double-click runs; the hotkey's action is `ExplorerNote.exe --new-note`; whether the app holds the hotkey is read by trying to register the same keys, which Windows refuses while the app holds them; tabs are added through UI Automation and the rename box gets its text and its Enter or Esc through messages posted to it, as in experiment A. The last run passed 25 of 25. Earlier runs failed checks that need a particular window in front, when someone using the computer brought another window forward; the checks now open a new File Explorer window, which comes to the front by itself, where they need one in front. `Run-WindowChecks.ps1` passes 26 of 26 with the app now staying in the background after its note closes, and `Run-MotionChecks.ps1` 20 of 20.
+
+What Phase 5 found and fixed on the way:
+
+- A zip folder counts as part of the file system and reports the zip file as its path; the app tried to create the note and gave a misleading reason. It now recognises the path as a file.
+- After a conflict, the note's message saying where the other version went was cleared by the save that followed it. The save now runs first.
+- Clicks by someone using the computer closed notes during the checks. The debug log showed real clicks in other programs. Debug builds started by the check scripts now ignore clicks outside; a real click outside is on the owner's list of hand checks, and the log from these runs shows it closing the note as designed.
 
 Phase 4 result, 2026-12-26: `tests/WindowChecks/Run-MotionChecks.ps1` starts the debug build with `--motion-check`, which drags its own note along a set path through the same start, move and end calls a real pointer makes, in front of a plain white window, and reads the paper's size, tilt and shadow from the screen. No input is simulated. The last four runs passed 20 of 20. Typical figures: lifted 1.029 of full size, tilt 2.0 to 2.5 degrees each way at about 785 device-independent pixels a second (the motion code had set 2.3 to 2.4), straight again when held still, back to exactly full size and the rest shadow when let go, the lifted shadow not cut off by the 40 pixel margin, and frames 16.5 milliseconds on average. One monitor, at 125 percent, so the two-monitor case did not apply.
 
@@ -449,7 +477,7 @@ Outcome after Phase 1, by risk number:
 3. Resolved. The extension stays hidden with extensions switched on, the icon shows at both sizes, nothing asked for elevation. See section 11, B.
 4. Resolved. Windows' own previewer shows every case, with no byte order mark needed. See section 11, D.
 5. Resolved. `#` sorts below `!` and above everything else tested; the default stays. See section 11, C.
-6. Not yet tested; it belongs to Phase 5.
+6. Built in Phase 5 as planned, with the foreground event and RegisterHotKey. Whether the first keypress right after switching to File Explorer is caught needs real keys, so it is on the owner's list of hand checks.
 7. Resolved. The .NET 11 SDK 11.0.101 built the WinUI 3 probe with Windows App SDK 2.7.2 and WinUIEx 2.9.3, the versions PowerToys pins, with no warnings, from the command line alone.
 
 ## 9. Build Order
@@ -460,7 +488,7 @@ Outcome after Phase 1, by risk number:
 | 2 Note files | `ExplorerNote.Core` builds and every test in section 7 marked `runs by itself` under Names and Files passes. Done 2026-12-26: 109 of 109 |
 | 3 Sticky note window | The window shows the note in the chosen look, saves on the autosave delay, click outside and Esc, renames from the title, refuses to maximize by every route, and reports failed saves. Done 2026-12-26 for everything a script can check: 26 of 26 window checks pass. The keyboard and mouse routes wait for the owner |
 | 4 Movement | Lift, tilt and settle measured as smooth, all off when Windows animations are off, and dragging never closes. Done 2026-12-26 for everything a script can check: 20 of 20 motion checks pass, with two unexplained misses noted in section 7. How a real drag feels, and that it never closes the note, wait for the owner |
-| 5 Hotkey and Explorer | The file type is registered for development, the hotkey creates a note in the active tab and starts rename mode, the prefix returns, and every row of the places table behaves as written |
+| 5 Hotkey and Explorer | The file type is registered for development, the hotkey creates a note in the active tab and starts rename mode, the prefix returns, and every row of the places table behaves as written. Done 2026-12-27 for everything a script can check: 25 of 25 File Explorer checks pass. The keys themselves, the desktop, network and OneDrive folders, and other programs' Open and Save dialogs wait for the owner |
 | 6 Install, uninstall, tests | `--install` and `--uninstall` leave matching registry exports, notes survive uninstall, every test in section 7 is run, and `README.md` exists |
 | 7 PowerToys instructions | `docs/POWERTOYS-SUBMISSION.md` exists, is ignored by git, and every unknown in it is a visible `TODO:` |
 
