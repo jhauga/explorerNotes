@@ -1,0 +1,6 @@
+title: "Explorer Note"
+description: "Explorer Note puts sticky notes in Windows File Explorer, right in the folders they are about."
+theme: jekyll-theme-primer
+
+# Where the site's menu stays while a page scrolls: side (at the left) or top.
+menu_position: side

@@ -13,6 +13,7 @@ obj/
 TestResults/
 
 # Private files
+PLAN.md
 docs/POWERTOYS-SUBMISSION.md
 
 # The global excludes file on the development machine hides these. The project needs them tracked.

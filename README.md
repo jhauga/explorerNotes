@@ -1,5 +1,7 @@
 # Explorer Note
 
+`Ctrl + click` to [read the docs](https://jhauga.github.io/explorerNotes/).
+
 Explorer Note puts sticky notes in Windows File Explorer, right in the folders they are about.
 
 ## What it does
@@ -172,8 +174,6 @@ To have it record every step, for example while you track down a problem, set `d
 
 ## For Developers
 
-The design, the decisions behind it and the record of every check are in `PLAN.md`.
-
 ### Layout
 
 - `src/ExplorerNote.Core`: note names, files and sorting. No window, hotkey or registry code.
@@ -219,7 +219,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\SandboxChecks\Start-Sa
 | `ReadmeWalk` | This README from Install to a first note, step by step |
 | `WorkingFolder` | That the running app keeps no folder of yours in use, after an install and after a double-click |
 | `Versions` | The version as the installed program, the Installed apps page, About and the log show it |
-| `HidePrefix` | Experiment G in `PLAN.md`: ways to hide the prefix, and where each sorts |
+| `HidePrefix` | Ways to hide the prefix, and where each sorts |
 | `Probe`, `Hotkey`, `Notes`, `FirstInstall`, `RenameProbe` and the `Again` and `Settled` variants | The probe of the Sandbox itself, the reproductions of the faults the hotkey and the rename once had, and File Explorer's own rename timings |
 
 ### Command line
