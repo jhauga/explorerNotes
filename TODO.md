@@ -21,7 +21,7 @@
 The moments right after the key press: the new note, its name opening for a title, and
 the prefix coming back. The hotkey itself passed its gate in Windows Sandbox, 137 of 137
 presses in File Explorer. What is left here changes how the app behaves, so it is a patch
-version update, from `1.0.0-alpha.0.0.0` to `1.0.0-alpha.0.0.1`. Its three items were
+version update, from `1.0.0-alpha.0.0.1` to `1.0.0-alpha.0.0.2`. Its three items were
 queued into `## Current` on 2026-12-27.
 
 ## The Prefix
@@ -30,7 +30,7 @@ Hiding the `#` at the start of every note's name, from experiment G in `PLAN.md`
 11. A zero width space (U+200B) as the prefix draws nothing, keeps notes above every other
 file once the folder is refreshed, and survives a rename, and the app already takes it as
 a setting. Its costs are in the same section. Making it the default changes what new notes
-are named, a minor version update, from `1.0.0-alpha.0.0.0` to `1.0.0-alpha.0.1.0`.
+are named, a minor version update, from `1.0.0-alpha.0.0.1` to `1.0.0-alpha.0.1.0`.
 Keeping `#`, with or without a note in `README.md`, changes no code and applies no version
 update.
 
@@ -45,7 +45,7 @@ update.
 
 Choices that are the owner's, each with its default in place. Recording a choice changes
 nothing. Carrying out one that differs from its default changes how the app behaves, a
-patch version update, from `1.0.0-alpha.0.0.0` to `1.0.0-alpha.0.0.1`.
+patch version update, from `1.0.0-alpha.0.0.1` to `1.0.0-alpha.0.0.2`.
 
 - [ ] Owner: a press on an open note's own taskbar button while the note is the active
   window: it closes the note, as now, or it does nothing
@@ -84,7 +84,7 @@ version update.
 ## Checks
 
 The automated checks. A change to test code runs, so this section is a patch version
-update, from `1.0.0-alpha.0.0.0` to `1.0.0-alpha.0.0.1`.
+update, from `1.0.0-alpha.0.0.1` to `1.0.0-alpha.0.0.2`.
 
 - [ ] Find the cause of the motion check's two misses in 11 runs, in `PLAN.md` section 7:
   once the first drag showed no lift or tilt on the screen, and once the paper read 1.28

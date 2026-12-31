@@ -2,6 +2,13 @@
 
 All notable changes to Explorer Note are recorded here. Versions follow [Semantic Versioning](https://semver.org/). Until the first release, versions take the form `1.0.0-alpha.<major>.<minor>.<patch>` and only the last three numbers move.
 
+## [1.0.0-alpha.0.0.1] - 2026-12-31
+
+### Added
+
+- `install.ps1`, which builds Explorer Note from its source and installs it in one step. It first stops with the reason on a computer that cannot take it: not Windows 11 22H2 or newer, Smart App Control on, or the pinned .NET SDK missing.
+- `install.sh`, which runs that script from Git Bash, MSYS2, Cygwin or WSL, and says on macOS and Linux that there is no version for them.
+
 ## [1.0.0-alpha.0.0.0] - 2026-12-27
 
 ### Added

@@ -3,7 +3,7 @@
 # The tray menu is opened with the message Windows sends the app when its icon is selected. $Times is not used.
 
 . (Join-Path $PSScriptRoot 'Repro.ps1')
-$expected = '1.0.0-alpha.0.0.0'
+$expected = '1.0.0-alpha.0.0.1'
 Disable-SmartAppControl
 Set-DetailedLog
 $app = Install-App

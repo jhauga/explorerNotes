@@ -16,7 +16,19 @@ Clone from GitHub:
 git clone https://github.com/jhauga/explorerNotes.git
 ```
 
-This needs Git, a free tool for copying projects like this one, from [git-scm.com](https://git-scm.com). The command makes a folder named `explorerNotes` with the project's source files in it. They are not the app itself, so build the app folder next.
+This needs Git, a free tool for copying projects like this one, from [git-scm.com](https://git-scm.com). The command makes a folder named `explorerNotes` with the project's source files in it. They are not the app itself, so run the install script next.
+
+## Install with the script
+
+The script builds the app and installs it. You need what [Build the app folder](#build-the-app-folder) lists. In a terminal in the `explorerNotes` folder, run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
+```
+
+In Git Bash, MSYS2, Cygwin or WSL, run `sh install.sh` instead. From WSL, the `explorerNotes` folder must be on a Windows drive, such as under `/mnt/c`. Explorer Note has no macOS or Linux version.
+
+The script stops with the reason if this computer cannot take the app. Add `-Quiet` to skip the app's messages. To do the two steps yourself, build the app folder, then [install the app](#install-the-app).
 
 ## Build the app folder
 

@@ -18,6 +18,7 @@ docs/POWERTOYS-SUBMISSION.md
 
 # The global excludes file on the development machine hides these. The project needs them tracked.
 !.gitignore
+!.gitattributes
 !*.sln
 !*.slnx
 

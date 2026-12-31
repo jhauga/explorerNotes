@@ -27,7 +27,19 @@ Clone from GitHub:
 git clone https://github.com/jhauga/explorerNotes.git
 ```
 
-This needs Git, a free tool for copying projects like this one, from [git-scm.com](https://git-scm.com). The command makes a folder named `explorerNotes` with the project's source files in it. They are not the app itself: next, [build the app folder](#build-the-app-folder) from them, then [install](#install) it.
+This needs Git, a free tool for copying projects like this one, from [git-scm.com](https://git-scm.com). The command makes a folder named `explorerNotes` with the project's source files in it. They are not the app itself: next, [run the install script](#install-with-the-script), which builds the app and installs it.
+
+### Install with the script
+
+You need what [Build the app folder](#build-the-app-folder) lists, and Smart App Control, a Windows security feature, off: the app is not signed. In a terminal in the `explorerNotes` folder, run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
+```
+
+In Git Bash, MSYS2, Cygwin or WSL, run `sh install.sh` instead. From WSL, the `explorerNotes` folder must be on a Windows drive, such as under `/mnt/c`. Explorer Note has no macOS or Linux version.
+
+The script stops with the reason if this computer cannot take the app. Add `-Quiet` to skip the app's messages. To do the two steps yourself, [build the app folder](#build-the-app-folder), then [install](#install) it.
 
 ### Install
 
@@ -237,6 +249,6 @@ Debug builds also take `--motion-check <folder> <note>`, used by `Run-MotionChec
 
 ### Versions
 
-The version is set once, as `Version` in `Directory.Build.props`, for every project. Its form is `1.0.0-alpha.<major>.<minor>.<patch>`, now `1.0.0-alpha.0.0.0`: `1.0.0` is the release being worked toward, and until it is published only the last three numbers move, a [Semantic Versioning](https://semver.org/) pre-release. Each version's changes are in `CHANGELOG.md`.
+The version is set once, as `Version` in `Directory.Build.props`, for every project. Its form is `1.0.0-alpha.<major>.<minor>.<patch>`, now `1.0.0-alpha.0.0.1`: `1.0.0` is the release being worked toward, and until it is published only the last three numbers move, a [Semantic Versioning](https://semver.org/) pre-release. Each version's changes are in `CHANGELOG.md`.
 
 The program's product version, About and the Installed apps entry show the version exactly. Windows' numeric file version holds four numbers only, so it reads `1.0.0.0`. The commit a build was made from is kept out of the version, and the log's start line names it instead.
